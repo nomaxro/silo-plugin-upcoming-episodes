@@ -20,7 +20,6 @@ import (
 
 	"github.com/nomaxro/silo-plugin-upcoming-episodes/internal/placeholder"
 	"github.com/nomaxro/silo-plugin-upcoming-episodes/internal/silo"
-	"github.com/nomaxro/silo-plugin-upcoming-episodes/internal/video"
 )
 
 //go:embed manifest.json
@@ -107,7 +106,7 @@ func syncer(s placeholder.Settings) (*placeholder.Syncer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &placeholder.Syncer{API: client, Base: base, Set: s, Now: time.Now, Encode: video.Encode, Settle: 10 * time.Second}, nil
+	return &placeholder.Syncer{API: client, Base: base, Set: s, Now: time.Now, Settle: 10 * time.Second}, nil
 }
 
 func (p *plugin) configure(_ context.Context, entries []*pluginv1.ConfigEntry) error {
@@ -194,9 +193,6 @@ func check(ctx context.Context, settings placeholder.Settings) error {
 	}
 	today := time.Now()
 	if _, err := s.API.Calendar(ctx, libraries.Sources[0].ID, today, today); err != nil {
-		return err
-	}
-	if _, err := video.FFmpeg(); err != nil {
 		return err
 	}
 	dir := s.Base // or the closest folder above it that exists

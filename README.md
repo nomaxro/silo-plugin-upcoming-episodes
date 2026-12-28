@@ -1,6 +1,6 @@
 # Upcoming Episodes: plugin pentru Silo
 
-Arată în Silo episoadele care nu s-au lansat încă. Pentru fiecare episod viitor din calendarul Silo, pluginul ține un video cu textul „Se lansează pe 12 ianuarie 2027”, într-o bibliotecă separată, „Episoade viitoare”. Silo îl arată în serialul pe care îl ai deja, în toate aplicațiile.
+Arată în Silo episoadele care nu s-au lansat încă. Pentru fiecare episod viitor din calendarul Silo, pluginul ține un fișier mic, care nu se poate reda, într-o bibliotecă separată, „Episoade viitoare”. Silo arată episodul, cu data lansării, în serialul pe care îl ai deja, în toate aplicațiile.
 
 ## Instalare
 
@@ -38,13 +38,14 @@ Pornește „Remove everything” și rulează sarcina o dată. Pluginul șterge
 - Dacă dezactivezi biblioteca „Episoade viitoare”, pluginul nu mai schimbă nimic.
 - Dacă Silo nu răspunde, se oprește fără să șteargă nimic. Un calendar complet gol nu duce la ștergeri, în afara celor expirate.
 
-## De ce o bibliotecă separată și un video de o oră
+## De ce o bibliotecă separată și un fișier care nu se redă
 
 - Silo ține data adăugării și anunțul de episod nou pentru fiecare bibliotecă în parte. Într-o bibliotecă separată, substituentul nu le consumă pe ale episodului real.
-- Silo ignoră primele câteva procente dintr-un video și îl marchează ca vizionat aproape de final. Cu o oră de imagine fixă, un substituent pornit din greșeală nu ajunge vizionat. Un fișier are circa 7 MB.
+- Substituentul este un text cu nume de video. Silo listează episodul, îl marchează ca imposibil de citit și refuză redarea, deci nu poate ajunge vizionat prin redare.
 
 ## Limite cunoscute
 
+- Clientul web Silo scrie „Damaged file” sub un episod viitor. Eticheta vine din Silo și dispare când sosește episodul real.
 - Dacă ești la zi cu un serial, substituentul apare la „Următorul episod”. Nu ascunde cardul: Silo ar scoate tot serialul din rând.
 - Dacă ești la zi cu un serial, notificarea de episod nou poate veni la crearea substituentului, nu la sosirea episodului real.
 - Substituenții apar la „adăugate recent” pe ecranul principal.

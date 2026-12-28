@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/nomaxro/silo-plugin-upcoming-episodes/internal/silo"
-	"github.com/nomaxro/silo-plugin-upcoming-episodes/internal/video"
 )
 
 type fakeAPI struct {
@@ -90,10 +89,7 @@ func setup(t *testing.T) (*Syncer, *fakeAPI) {
 		libraries: []silo.Library{{ID: "3", Name: "TV", Type: "series", Enabled: true, Paths: []string{"/mnt/media/tv"}}},
 		events:    []silo.Event{ep("e6", 6, "2027-01-09"), ep("e7", 7, "2027-01-12")}}
 	return &Syncer{API: api, Base: dir, Set: Settings{Language: "ro", DaysAhead: 30, KeepDays: 7},
-		Now: func() time.Time { return time.Date(2027, 1, 10, 9, 0, 0, 0, time.Local) },
-		Encode: func(_ context.Context, c video.Card) ([]byte, error) {
-			return []byte(c.Episode + video.ReleaseText(c.Date, c.Language)), nil
-		}}, api
+		Now: func() time.Time { return time.Date(2027, 1, 10, 9, 0, 0, 0, time.Local) }}, api
 }
 
 func run(t *testing.T, s *Syncer) Report {
@@ -160,7 +156,7 @@ func TestNewDateRedraws(t *testing.T) {
 	api.events[1].AirDate = "2027-01-19"
 	want(t, "refreshed", run(t, s).Refreshed, []string{file7})
 	data, _ := os.ReadFile(filepath.Join(lib(s), file7))
-	want(t, "card", string(data), "S02E07Se lansează pe 19 ianuarie 2027")
+	want(t, "card", string(data), "Dark Harbor\nS02E07\nSe lansează pe 19 ianuarie 2027\n")
 }
 
 func TestErrorsAndEmptyCalendarDeleteNothing(t *testing.T) {
@@ -395,4 +391,25 @@ func TestTwoSeasonsLeaveNoFolders(t *testing.T) {
 	if exists(s, "Dark Harbor {tvdb-42}") {
 		t.Fatal("an empty folder stays")
 	}
+}
+
+// Version 0.3 wrote videos; an update must turn them into plain text.
+func TestReplacesAVideoOfAnOlderVersion(t *testing.T) {
+	s, _ := setup(t)
+	run(t, s)
+	root, _ := os.OpenRoot(lib(s))
+	defer root.Close()
+	dir := folder{root}
+	ledger, _ := dir.load()
+	entry := ledger.Entries["e7"]
+	entry.Text, entry.SHA256 = "Dark Harbor | S01E07 | Se lansează pe 12 ianuarie 2027", sum([]byte("a video"))
+	ledger.Entries["e7"] = entry
+	os.WriteFile(filepath.Join(lib(s), file7), []byte("a video"), 0o644)
+	if err := dir.save(ledger); err != nil {
+		t.Fatal(err)
+	}
+	want(t, "refreshed", run(t, s).Refreshed, []string{file7})
+	data, _ := os.ReadFile(filepath.Join(lib(s), file7))
+	want(t, "text", strings.HasSuffix(string(data), "Se lansează pe 12 ianuarie 2027\n"), true)
+	want(t, "again", len(run(t, s).Refreshed), 0)
 }

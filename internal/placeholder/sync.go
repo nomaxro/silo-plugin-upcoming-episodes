@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/nomaxro/silo-plugin-upcoming-episodes/internal/silo"
-	"github.com/nomaxro/silo-plugin-upcoming-episodes/internal/video"
 )
 
 type Settings struct {
@@ -45,7 +44,6 @@ type Syncer struct {
 	Base   string // holds the plugin's files, and nothing else
 	Set    Settings
 	Now    func() time.Time
-	Encode func(context.Context, video.Card) ([]byte, error)
 	Settle time.Duration // how long to let Silo start its own scan
 }
 
@@ -413,7 +411,7 @@ func (s *Syncer) sync(ctx context.Context, libraries Libraries, report *Report) 
 			report.Notes = append(report.Notes, label(ev)+": the series has no TVDB, TMDB or IMDb id, so Silo could not tie a file to it")
 			continue
 		}
-		next := Entry{Path: filePath(ev.Title, tag, ev.Season, ev.Number), AirDate: ev.AirDate, Text: strings.Join([]string{ev.Title, code(ev), video.ReleaseText(date, s.Set.Language)}, " | ")}
+		next := Entry{Path: filePath(ev.Title, tag, ev.Season, ev.Number), AirDate: ev.AirDate, Text: content(ev.Title, code(ev), date, s.Set.Language)}
 		if have {
 			current, err := dir.state(entry)
 			if err != nil {
@@ -486,11 +484,7 @@ func (s *Syncer) sync(ctx context.Context, libraries Libraries, report *Report) 
 	}
 	for _, w := range writes {
 		if !s.Set.DryRun {
-			data, err := s.Encode(ctx, video.Card{Series: w.event.Title, Episode: code(w.event), Date: w.date, Language: s.Set.Language})
-			if err != nil {
-				return err
-			}
-			if err := s.write(dir, &ledger, w, data); err != nil {
+			if err := s.write(dir, &ledger, w); err != nil {
 				return err
 			}
 		}
@@ -521,7 +515,8 @@ func (s *Syncer) sync(ctx context.Context, libraries Libraries, report *Report) 
 
 // write records the file before it appears, so an interrupted run never
 // leaves a file the plugin does not know as its own.
-func (s *Syncer) write(dir folder, ledger *Ledger, w change, data []byte) error {
+func (s *Syncer) write(dir folder, ledger *Ledger, w change) error {
+	data := []byte(w.entry.Text)
 	if err := dir.root.MkdirAll(path.Dir(w.entry.Path), 0o755); err != nil {
 		return err
 	}

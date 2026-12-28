@@ -1,6 +1,6 @@
 {
   "plugin_id": "nomaxro.upcoming-episodes",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "checksum": "__CHECKSUM__",
   "silo_api_version": "v1",
   "supported_platforms": [
@@ -9,8 +9,8 @@
   ],
   "presentation": {
     "display_name": "Upcoming Episodes",
-    "summary": "Shows episodes that have not aired yet as short placeholder videos with their release date.",
-    "description_markdown": "Reads Silo's calendar and keeps one short video per upcoming episode in a library of its own. Silo lists it with the other episodes of its series, in every app, until the real episode arrives.",
+    "summary": "Shows episodes that have not aired yet with their release date.",
+    "description_markdown": "Reads Silo's calendar and keeps one small placeholder file per upcoming episode in a library of its own. Silo lists it with the other episodes of its series, in every app, and refuses to play it until the real episode arrives.",
     "setup_markdown": "1. Create an **unscoped API key** on an administrator account and paste it below.\n2. Save. The plugin does the rest within the hour, or at once when you run **Sync upcoming episodes** from the task page: it creates a library for the upcoming episodes of all your series libraries and keeps it up to date.\n\nBefore you uninstall, turn on **Remove everything** and run the task once.",
     "homepage_url": "https://github.com/nomaxro/silo-plugin-upcoming-episodes",
     "source_url": "https://github.com/nomaxro/silo-plugin-upcoming-episodes",
@@ -43,7 +43,7 @@
           { "key": "profile_id", "label": "Profile ID", "description": "Whose calendar to read. Empty: the account's primary profile.", "control": "ADMIN_FORM_CONTROL_TEXT" },
           { "key": "days_ahead", "label": "Days ahead", "control": "ADMIN_FORM_CONTROL_NUMBER", "default_value": 30, "validation": { "has_min": true, "min": 1, "has_max": true, "max": 180 } },
           { "key": "keep_days", "label": "Days to keep after release", "description": "How long a placeholder waits for the real episode.", "control": "ADMIN_FORM_CONTROL_NUMBER", "default_value": 7, "validation": { "has_min": true, "min": 0, "has_max": true, "max": 60 } },
-          { "key": "language", "label": "Text on the video", "control": "ADMIN_FORM_CONTROL_SELECT", "default_value": "ro", "options": [ { "value": "ro", "label": "Română" }, { "value": "en", "label": "English" } ] },
+          { "key": "language", "label": "Language", "control": "ADMIN_FORM_CONTROL_SELECT", "default_value": "ro", "options": [ { "value": "ro", "label": "Română" }, { "value": "en", "label": "English" } ] },
           { "key": "dry_run", "label": "Dry run", "description": "Report what would change, without changing anything. The result is in the server's log.", "control": "ADMIN_FORM_CONTROL_SWITCH", "default_value": false },
           { "key": "remove_all", "label": "Remove everything", "description": "For uninstalling: the next run deletes every placeholder and deletes the plugin's library.", "control": "ADMIN_FORM_CONTROL_SWITCH", "default_value": false }
         ]

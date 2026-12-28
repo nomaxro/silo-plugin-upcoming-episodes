@@ -4,7 +4,6 @@ go 1.27.5
 
 require (
 	github.com/Silo-Server/silo-plugin-sdk v0.44.0
-	golang.org/x/image v0.49.0
 	google.golang.org/protobuf v1.36.12
 )
 
