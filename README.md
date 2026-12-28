@@ -1,61 +1,66 @@
-# Upcoming Episodes: plugin pentru Silo
+# Upcoming Episodes: a plugin for Silo
 
-Arată în Silo episoadele care nu s-au lansat încă. Pentru fiecare episod viitor din calendarul Silo, pluginul ține un fișier mic, care nu se poate reda, într-o bibliotecă separată, „Episoade viitoare”. Silo arată episodul, cu data lansării, în serialul pe care îl ai deja, în toate aplicațiile.
+**English** | [Română](README.ro.md)
 
-## Instalare
+Shows episodes that have not aired yet in Silo. For each upcoming episode in Silo's calendar, the plugin keeps a small file that cannot be played, in a library of its own named "Upcoming Episodes" (or „Episoade viitoare”). Silo lists the episode, with its release date, in the series you already have, in every app.
 
-1. **Creează o cheie API** în Silo, dintr-un cont de administrator, fără restricții (scopes). Cheia are acces complet la server: nu o folosi în altă parte și revoc-o dacă dezinstalezi pluginul.
-2. **Încarcă pluginul** din administrarea Silo, la pluginuri: `plugin-linux-amd64`, sau `plugin-linux-arm64` pentru servere ARM.
-3. **Lipește cheia** în setările pluginului și salvează.
+This is an independent plugin, not published by the Silo project.
 
-Restul face pluginul, în cel mult o oră sau imediat ce rulezi „Sync upcoming episodes” din lista de sarcini:
+## Install
 
-- își creează folderul lângă pluginurile Silo (în containerul standard: `/config/silo/upcoming-episodes`);
-- creează substituenții pentru toate bibliotecile de seriale active;
-- creează biblioteca „Episoade viitoare”, cu limba și sursele de metadate ale primei tale biblioteci de seriale.
+1. **Create an API key** in Silo, on an administrator account, without scopes. The key has full access to the server: do not use it anywhere else, and revoke it if you uninstall the plugin.
+2. **Upload the plugin** on Silo's plugin administration page: `plugin-linux-amd64`, or `plugin-linux-arm64` for ARM servers.
+3. **Paste the key** into the plugin's settings, choose the language (Romanian by default) and save.
 
-La trecerea de la 0.2, mută singur substituenții din bibliotecile tale.
+The plugin does the rest within the hour, or at once when you run "Sync upcoming episodes" from the task list:
 
-Nu trebuie modificat nimic în Docker, Proxmox sau LXC. Adresa `http://127.0.0.1:8080` e completată deja; schimb-o doar dacă Silo ascultă pe alt port în interiorul containerului.
+- it creates its folder next to Silo's plugins (in the standard container: `/config/silo/upcoming-episodes`);
+- it creates the placeholders for every enabled series library;
+- it creates its library, with the language and metadata sources of your first series library.
 
-Ca să vezi întâi ce ar face, pornește „Dry run”, rulează sarcina și citește jurnalul serverului:
+When updating from 0.2, it moves the placeholders out of your libraries by itself.
+
+Nothing has to change in Docker, Proxmox or LXC. The address `http://127.0.0.1:8080` is already filled in; change it only if Silo listens on another port inside the container.
+
+To see first what it would do, turn on "Dry run", run the task and read the server's log:
 
 ```bash
 docker logs --since 1h silo-server 2>&1 | grep upcoming-episodes
 ```
 
-## Dezinstalare
+## Uninstall
 
-Pornește „Remove everything” și rulează sarcina o dată. Pluginul șterge substituenții și biblioteca „Episoade viitoare”. Așteaptă un minut, verifică dacă episoadele viitoare au dispărut, apoi dezinstalează-l.
+Turn on "Remove everything" and run the task once. The plugin deletes the placeholders and its library. Wait a minute, check that the upcoming episodes are gone, then uninstall it.
 
-## Reguli
+## Rules
 
-- Rulează la fiecare oră. Prima rulare poate dura câteva minute: lucrul continuă în fundal chiar dacă Silo arată sarcina ca terminată, iar jurnalul spune când s-a încheiat.
-- Creează substituenți pentru episoadele de azi până la 30 de zile în avans (configurabil).
-- Șterge un substituent când apare fișierul real, când episodul dispare din calendar sau la 7 zile după lansare (configurabil). Îl reface dacă data se schimbă.
-- Scrie doar în folderul lui și șterge doar fișiere pe care le-a creat și care nu s-au schimbat; le ține minte în `.silo-upcoming-episodes.json`.
-- Nu modifică bibliotecile tale. Excepție: scoate din ele folderul adăugat de versiunea 0.2.
-- Dacă dezactivezi biblioteca „Episoade viitoare”, pluginul nu mai schimbă nimic.
-- Dacă Silo nu răspunde, se oprește fără să șteargă nimic. Un calendar complet gol nu duce la ștergeri, în afara celor expirate.
+- It runs every hour. The first run can take a few minutes: work continues in the background even if Silo shows the task as finished, and the log says when it is done.
+- It creates placeholders for episodes from today up to 30 days ahead ("Days ahead", at most 180). Raise it for seasons announced earlier.
+- It deletes a placeholder when the real file appears, when the episode leaves the calendar, or 7 days after release (configurable). It rewrites the placeholder if the date changes.
+- It writes only in its own folder and deletes only files it created that have not changed since; it lists them in `.silo-upcoming-episodes.json`.
+- It does not modify your libraries. Exception: it takes out the folder that version 0.2 added to them.
+- If you turn its library off, the plugin stops changing anything.
+- If Silo does not answer, it stops without deleting anything. A completely empty calendar deletes nothing except expired placeholders.
 
-## De ce o bibliotecă separată și un fișier care nu se redă
+## Why a separate library and a file that cannot be played
 
-- Silo ține data adăugării și anunțul de episod nou pentru fiecare bibliotecă în parte. Într-o bibliotecă separată, substituentul nu le consumă pe ale episodului real.
-- Substituentul este un text cu nume de video. Silo listează episodul, îl marchează ca imposibil de citit și refuză redarea, deci nu poate ajunge vizionat prin redare.
+- Silo keeps the date an episode was added, and its new episode notice, per library. In a separate library, a placeholder does not use up those of the real episode.
+- A placeholder is a text file under a video's name. Silo lists the episode, marks the file unreadable and refuses to play it, so playback cannot mark it watched.
 
-## Limite cunoscute
+## Known limits
 
-- Clientul web Silo scrie „Damaged file” sub un episod viitor. Eticheta vine din Silo și dispare când sosește episodul real.
-- Dacă ești la zi cu un serial, substituentul apare la „Următorul episod”. Nu ascunde cardul: Silo ar scoate tot serialul din rând.
-- Dacă ești la zi cu un serial, notificarea de episod nou poate veni la crearea substituentului, nu la sosirea episodului real.
-- Substituenții apar la „adăugate recent” pe ecranul principal.
-- Un cont limitat la anumite biblioteci nu vede substituenții până nu primește acces la „Episoade viitoare”. Un cont fără limită îi vede pe toți.
-- Biblioteca „Episoade viitoare” apare în aplicații lângă celelalte.
-- Serialele fără ID TVDB, TMDB sau IMDb sunt sărite.
-- Episoadele speciale (sezonul 0) nu sunt în calendarul Silo.
-- Serialele cu altă ordine a episoadelor decât cea implicită nu au fost testate.
+- Silo's web client writes "Damaged file" under an upcoming episode. The label comes from Silo and goes away when the real episode arrives.
+- If you are up to date with a series, its placeholder shows up in "Next Up". Do not dismiss the card: Silo would drop the whole series from the row.
+- If you are up to date with a series, the new episode notification can come when the placeholder is created, not when the real episode arrives.
+- Placeholders show up in "Recently Added" on the home screen.
+- An account limited to certain libraries does not see placeholders until it gets access to the plugin's library. An account without limits sees them all.
+- The plugin's library is listed in the apps next to the others.
+- Series without a TVDB, TMDB or IMDb ID are skipped.
+- Specials (season 0) are not in Silo's calendar.
+- Series with an episode order other than the default have not been tested.
+- The ARM64 build has been compiled but not run.
 
-## Dezvoltare
+## Development
 
 ```bash
 make test
