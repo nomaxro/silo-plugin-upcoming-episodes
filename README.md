@@ -70,6 +70,8 @@ make test
 make build
 ```
 
+To publish a release, raise the version in `manifest.json`, push to `main`, then run the "Release" workflow from the Actions tab.
+
 ## License
 
 Copyright (C) 2026 nomaxro. Licensed under the GNU Affero General Public License, version 3 only (`AGPL-3.0-only`). See [LICENSE](LICENSE).

@@ -68,6 +68,8 @@ make test
 make build
 ```
 
+Pentru un release, mărește versiunea din `manifest.json`, urcă pe `main`, apoi pornește workflow-ul „Release” din fila Actions.
+
 ## Licență
 
 Copyright (C) 2026 nomaxro. Licențiat sub GNU Affero General Public License, doar versiunea 3 (`AGPL-3.0-only`). Vezi [LICENSE](LICENSE).

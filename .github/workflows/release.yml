@@ -1,0 +1,64 @@
+# Publishes the version named in manifest.json. Started by hand:
+# Actions > Release > Run workflow.
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -r .version manifest.json)
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Invalid version in manifest.json: $version"; exit 1; }
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$version" --jq '.[].ref')
+          if grep -qxF "refs/tags/v$version" <<< "$tags"; then
+            echo "::error::v$version already exists. Raise the version in manifest.json first."
+            exit 1
+          fi
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - run: make test
+
+      - name: Build
+        run: |
+          make build
+          cd dist && sha256sum plugin-linux-* > checksums.txt && cat checksums.txt
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          Shows upcoming episodes with their release date in Silo. / Arată în Silo episoadele viitoare, cu data lansării.
+
+          - \`plugin-linux-amd64\`: Intel/AMD
+          - \`plugin-linux-arm64\`: ARM (compiled, not run / compilat, nerulat)
+
+          Install / Instalare: [English]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$TAG/README.md) · [Română]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$TAG/README.ro.md)
+          EOF
+          gh release create "$TAG" dist/plugin-linux-amd64 dist/plugin-linux-arm64 dist/checksums.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md" --generate-notes
