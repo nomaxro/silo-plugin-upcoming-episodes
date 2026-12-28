@@ -6,6 +6,22 @@ Shows episodes that have not aired yet in Silo. For each upcoming episode in Sil
 
 This is an independent plugin, not published by the Silo project.
 
+## Screenshots
+
+Made on a test server with made-up series and no artwork.
+
+Without the plugin, a dated season that has no file yet is not listed:
+
+![Series page without the plugin: only season 1](docs/screenshots/before.png)
+
+With the plugin, the season and its release dates appear:
+
+![Series page with the plugin: season 2 with four upcoming episodes and their dates](docs/screenshots/after.png)
+
+The plugin's settings:
+
+![Plugin settings page](docs/screenshots/settings.png)
+
 ## Install
 
 1. **Create an API key** in Silo, on an administrator account, without scopes. The key has full access to the server: do not use it anywhere else, and revoke it if you uninstall the plugin.

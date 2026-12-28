@@ -4,6 +4,22 @@
 
 Arată în Silo episoadele care nu s-au lansat încă. Pentru fiecare episod viitor din calendarul Silo, pluginul ține un fișier mic, care nu se poate reda, într-o bibliotecă separată, „Episoade viitoare”. Silo arată episodul, cu data lansării, în serialul pe care îl ai deja, în toate aplicațiile.
 
+## Capturi de ecran
+
+Făcute pe un server de test, cu seriale fictive și fără imagini.
+
+Fără plugin, un sezon care are deja date de lansare, dar niciun fișier, nu apare:
+
+![Pagina serialului fără plugin: doar sezonul 1](docs/screenshots/before.png)
+
+Cu pluginul apar sezonul și datele de lansare:
+
+![Pagina serialului cu pluginul: sezonul 2 cu patru episoade viitoare și datele lor](docs/screenshots/after.png)
+
+Setările pluginului:
+
+![Pagina de setări a pluginului](docs/screenshots/settings.png)
+
 ## Instalare
 
 1. **Creează o cheie API** în Silo, dintr-un cont de administrator, fără restricții (scopes). Cheia are acces complet la server: nu o folosi în altă parte și revoc-o dacă dezinstalezi pluginul.
