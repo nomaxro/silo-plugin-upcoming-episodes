@@ -2,6 +2,7 @@ package silo
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -75,5 +76,34 @@ func TestWaitsWhenAskedTo(t *testing.T) {
 	defer cancel()
 	if _, err := c.Libraries(ctx); err == nil || time.Since(start) > 1500*time.Millisecond {
 		t.Fatal("a cancelled wait must end at once")
+	}
+}
+
+func TestCreateLibraryCopiesHowSeriesAreDescribed(t *testing.T) {
+	var made, patched map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v2/libraries/3/providers":
+			w.Write([]byte(`{"levels":[{"content_level":"movie","entries":[]},{"content_level":"series","entries":[{"plugin_installation_id":"9","capability_id":"tvdb","provider_slug":"tvdb","priority":1,"enabled":true,"local":false}]}]}`))
+		case "POST /api/v2/libraries":
+			json.NewDecoder(r.Body).Decode(&made)
+			w.WriteHeader(http.StatusCreated)
+			w.Write([]byte(`{"id":"8"}`))
+		case "PATCH /api/v2/libraries/8":
+			json.NewDecoder(r.Body).Decode(&patched)
+			w.Write([]byte(`{}`))
+		default:
+			t.Error(r.Method, r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+	c, _ := New(srv.URL, "sa_x", "")
+	if _, err := c.CreateLibrary(context.Background(), "Up", "/x", Library{ID: "3", Language: "ro", EpisodeOrder: "tvdb"}); err != nil {
+		t.Fatal(err)
+	}
+	providers, _ := json.Marshal(made["providers"])
+	if made["metadata_language"] != "ro" || made["type"] != "series" || patched["episode_order_provider"] != "tvdb" ||
+		string(providers) != `{"levels":[{"content_level":"series","entries":[{"capability_id":"tvdb","enabled":true,"plugin_installation_id":"9","priority":1}]}]}` {
+		t.Fatal(made, patched, string(providers))
 	}
 }

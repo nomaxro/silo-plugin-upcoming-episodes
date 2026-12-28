@@ -133,6 +133,10 @@ type Library struct {
 	Type    string   `json:"type"`
 	Enabled bool     `json:"enabled"`
 	Paths   []string `json:"paths"`
+	// How Silo describes what the library holds.
+	Language      string `json:"metadata_language"`
+	AutoTranslate bool   `json:"auto_translate_metadata"`
+	EpisodeOrder  string `json:"episode_order_provider"`
 }
 
 func (c *Client) Libraries(ctx context.Context) ([]Library, error) {
@@ -145,6 +149,65 @@ func (c *Client) Libraries(ctx context.Context) ([]Library, error) {
 // SetLibraryPaths replaces the paths of a library. Silo then rescans it.
 func (c *Client) SetLibraryPaths(ctx context.Context, id string, paths []string) error {
 	return c.call(ctx, http.MethodPatch, "/libraries/"+url.PathEscape(id), false, map[string][]string{"paths": paths}, nil)
+}
+
+// providerChain names a library's metadata sources, with only the fields Silo
+// takes back.
+type providerChain struct {
+	Levels []providerLevel `json:"levels"`
+}
+
+type providerLevel struct {
+	Level   string `json:"content_level"`
+	Entries []struct {
+		Plugin     string `json:"plugin_installation_id"`
+		Capability string `json:"capability_id"`
+		Priority   int    `json:"priority"`
+		Enabled    bool   `json:"enabled"`
+	} `json:"entries"`
+}
+
+// CreateLibrary makes a series library for path that describes its series as
+// like does. A series in two libraries is one item in Silo, so different
+// languages or sources would pull its titles back and forth.
+func (c *Client) CreateLibrary(ctx context.Context, name, path string, like Library) (Library, error) {
+	var chain, levels providerChain
+	if err := c.call(ctx, http.MethodGet, "/libraries/"+url.PathEscape(like.ID)+"/providers", false, nil, &chain); err != nil {
+		return Library{}, err
+	}
+	for _, level := range chain.Levels {
+		if level.Level != "movie" { // a mixed library has it, a series library cannot
+			levels.Levels = append(levels.Levels, level)
+		}
+	}
+	body := map[string]any{
+		"name": name, "type": "series", "paths": []string{path}, "metadata_language": like.Language,
+		"realtime_monitoring": false, "trickplay_enabled": false, "trickplay_generate": false,
+		"chapter_thumbnails_enabled": false, "intro_detection_enabled": false,
+	}
+	if len(levels.Levels) > 0 {
+		body["providers"] = levels
+	}
+	var made Library
+	if err := c.call(ctx, http.MethodPost, "/libraries", false, body, &made); err != nil {
+		return Library{}, err
+	}
+	rest := map[string]any{}
+	if like.AutoTranslate {
+		rest["auto_translate_metadata"] = true
+	}
+	if like.EpisodeOrder != "" {
+		rest["episode_order_provider"] = like.EpisodeOrder
+	}
+	if len(rest) == 0 {
+		return made, nil
+	}
+	return made, c.call(ctx, http.MethodPatch, "/libraries/"+url.PathEscape(made.ID), false, rest, nil)
+}
+
+// DeleteLibrary asks Silo to delete a library, not the files in its folders.
+func (c *Client) DeleteLibrary(ctx context.Context, id string) error {
+	return c.call(ctx, http.MethodDelete, "/libraries/"+url.PathEscape(id), false, nil, nil)
 }
 
 // PrimaryProfile is the account's primary profile, or its first one.

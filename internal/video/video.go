@@ -99,7 +99,10 @@ func FFmpeg() (string, error) {
 	return path, nil
 }
 
-// Encode returns the card as a five-second MP4.
+// Encode returns the card as an hour-long MP4. The length keeps a placeholder
+// that is opened, or that autoplay runs into, from counting as watched: Silo
+// ignores the first few percent of a video and marks it watched near its end.
+// One minute is encoded and then repeated without encoding it again.
 func Encode(ctx context.Context, card Card) ([]byte, error) {
 	ffmpeg, err := FFmpeg()
 	if err != nil {
@@ -114,7 +117,7 @@ func Encode(ctx context.Context, card Card) ([]byte, error) {
 		return nil, err
 	}
 	defer os.RemoveAll(dir)
-	in, out := filepath.Join(dir, "card.png"), filepath.Join(dir, "card.mp4")
+	in, minute, out := filepath.Join(dir, "card.png"), filepath.Join(dir, "minute.mp4"), filepath.Join(dir, "card.mp4")
 	f, err := os.Create(in)
 	if err != nil {
 		return nil, err
@@ -122,14 +125,19 @@ func Encode(ctx context.Context, card Card) ([]byte, error) {
 	if err := errors.Join(png.Encode(f, img), f.Close()); err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
-		"-loop", "1", "-framerate", "25", "-i", in, "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
-		"-t", "5", "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-pix_fmt", "yuv420p",
-		"-c:a", "aac", "-b:a", "96k", "-threads", "1", "-movflags", "+faststart", out)
-	if msg, err := cmd.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("ffmpeg: %w: %s", err, strings.TrimSpace(string(msg)))
+	for _, args := range [][]string{
+		{"-loop", "1", "-framerate", "25", "-i", in, "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+			"-t", "60", "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-pix_fmt", "yuv420p",
+			"-g", "1500", "-keyint_min", "1500", "-sc_threshold", "0", "-bf", "0",
+			"-c:a", "aac", "-b:a", "32k", "-threads", "1", minute},
+		{"-stream_loop", "59", "-i", minute, "-c", "copy", "-movflags", "+faststart", out},
+	} {
+		cmd := exec.CommandContext(ctx, ffmpeg, append([]string{"-nostdin", "-hide_banner", "-loglevel", "error"}, args...)...)
+		if msg, err := cmd.CombinedOutput(); err != nil {
+			return nil, fmt.Errorf("ffmpeg: %w: %s", err, strings.TrimSpace(string(msg)))
+		}
 	}
 	return os.ReadFile(out)
 }

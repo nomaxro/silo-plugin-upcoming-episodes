@@ -193,7 +193,7 @@ func check(ctx context.Context, settings placeholder.Settings) error {
 		return err
 	}
 	today := time.Now()
-	if _, err := s.API.Calendar(ctx, libraries[0].ID, today, today); err != nil {
+	if _, err := s.API.Calendar(ctx, libraries.Sources[0].ID, today, today); err != nil {
 		return err
 	}
 	if _, err := video.FFmpeg(); err != nil {

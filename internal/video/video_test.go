@@ -1,7 +1,9 @@
 package video
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"testing"
 	"time"
 )
@@ -24,5 +26,14 @@ func TestEncode(t *testing.T) {
 	data, err := Encode(context.Background(), card)
 	if err != nil || len(data) < 5000 || string(data[4:8]) != "ftyp" {
 		t.Fatal(len(data), err)
+	}
+	if len(data) > 12<<20 { // the plugin takes a file over 16 MiB for someone else's
+		t.Fatal("too large", len(data))
+	}
+	// The movie header holds the time scale and the length, in that order.
+	i := bytes.Index(data, []byte("mvhd"))
+	scale, length := binary.BigEndian.Uint32(data[i+16:]), binary.BigEndian.Uint32(data[i+20:])
+	if seconds := length / scale; seconds < 3600 || seconds > 3610 {
+		t.Fatal("length", seconds)
 	}
 }

@@ -26,6 +26,7 @@ type fakeAPI struct {
 	profile     string
 	libraries   []silo.Library
 	pathCalls   int
+	calendars   []string
 }
 
 func (f *fakeAPI) SetLibraryPaths(_ context.Context, id string, paths []string) error {
@@ -38,13 +39,25 @@ func (f *fakeAPI) SetLibraryPaths(_ context.Context, id string, paths []string) 
 	return nil
 }
 
-func lib(s *Syncer) string { return filepath.Join(s.Base, "library-3") }
+func (f *fakeAPI) CreateLibrary(_ context.Context, name, path string, like silo.Library) (silo.Library, error) {
+	made := silo.Library{ID: "50", Name: name, Type: "series", Enabled: true, Paths: []string{path}, Language: like.Language}
+	f.libraries = append(f.libraries, made)
+	return made, nil
+}
+
+func (f *fakeAPI) DeleteLibrary(_ context.Context, id string) error {
+	f.libraries = slices.DeleteFunc(f.libraries, func(l silo.Library) bool { return l.ID == id })
+	return nil
+}
+
+func lib(s *Syncer) string { return filepath.Join(s.Base, "upcoming") }
 
 func (f *fakeAPI) Libraries(context.Context) ([]silo.Library, error) { return f.libraries, nil }
 func (f *fakeAPI) PrimaryProfile(context.Context) (string, error)    { return "1", nil }
 func (f *fakeAPI) SetProfile(id string)                              { f.profile = id }
 func (f *fakeAPI) Profile() string                                   { return f.profile }
-func (f *fakeAPI) Calendar(context.Context, string, time.Time, time.Time) ([]silo.Event, error) {
+func (f *fakeAPI) Calendar(_ context.Context, id string, _, _ time.Time) ([]silo.Event, error) {
+	f.calendars = append(f.calendars, id)
 	return f.events, f.calendarErr
 }
 func (f *fakeAPI) Series(context.Context, string) (silo.Series, error) { return f.series, nil }
@@ -56,7 +69,7 @@ func (f *fakeAPI) Scan(_ context.Context, _ string, path string) error {
 	if path == "" {
 		return nil
 	}
-	if !slices.Contains(f.libraries[0].Paths, filepath.Dir(path)) { // as Silo does
+	if !slices.ContainsFunc(f.libraries, func(l silo.Library) bool { return slices.Contains(l.Paths, filepath.Dir(path)) }) { // as Silo does
 		return errors.New("400 outside the library")
 	}
 	if _, err := os.Stat(path); err != nil { // as Silo does
@@ -106,10 +119,10 @@ func exists(s *Syncer, name string) bool {
 
 func TestCreatesOnlyUpcomingOnceAndScans(t *testing.T) {
 	s, api := setup(t)
-	want(t, "created", run(t, s).Created, []string{file7}) // e6 aired yesterday
-	want(t, "scan", api.scans, []string{filepath.Join(lib(s), "Dark Harbor {tvdb-42}")})
+	want(t, "created", run(t, s).Created, []string{file7})       // e6 aired yesterday
+	want(t, "library", api.libraries[1].Paths, []string{lib(s)}) // whose first scan Silo starts by itself
 	r := run(t, s)
-	if len(r.Created)+len(r.Refreshed)+len(r.Removed) != 0 || len(api.scans) != 1 {
+	if len(r.Created)+len(r.Refreshed)+len(r.Removed) != 0 || len(api.scans) != 0 {
 		t.Fatalf("a second run changed something: %+v", r)
 	}
 }
@@ -121,12 +134,12 @@ func TestRemovedWhenRealFileArrives(t *testing.T) {
 	want(t, "own file is not a real one", len(run(t, s).Removed), 0)
 	api.files["e7"] = append(api.files["e7"], "/mnt/media/tv/Dark Harbor/S02E07.mkv")
 	want(t, "removed", run(t, s).Removed, []string{file7})
-	want(t, "both changes scanned", len(api.scans), 2)
+	want(t, "scan", api.scans, []string{filepath.Join(lib(s), "Dark Harbor {tvdb-42}")})
 	if exists(s, "Dark Harbor {tvdb-42}/Season 02") || !exists(s, "Dark Harbor {tvdb-42}") {
 		t.Fatal("the season folder goes at once, the series folder after its scan")
 	}
 	run(t, s)
-	if exists(s, "Dark Harbor {tvdb-42}") || len(api.scans) != 2 {
+	if exists(s, "Dark Harbor {tvdb-42}") || len(api.scans) != 1 {
 		t.Fatal("the empty series folder stays")
 	}
 }
@@ -208,13 +221,15 @@ func TestDryRunChangesNothing(t *testing.T) {
 	s, api := setup(t)
 	s.Set.DryRun = true
 	want(t, "created", run(t, s).Created, []string{file7})
-	if _, err := os.Lstat(s.Base); err == nil || len(api.scans) != 0 || api.pathCalls != 0 {
+	if _, err := os.Lstat(s.Base); err == nil || len(api.scans) != 0 || len(api.libraries) != 1 {
 		t.Fatal("a dry run wrote, scanned or changed the library")
 	}
 }
 
 func TestFailedScanIsRetried(t *testing.T) {
 	s, api := setup(t)
+	run(t, s)
+	api.events[1].AirDate = "2027-01-19"
 	api.scanErr = errors.New("busy")
 	if _, err := s.Run(context.Background()); err == nil {
 		t.Fatal("the scan error was lost")
@@ -236,26 +251,83 @@ func TestOverlappingLibraryPathIsRefused(t *testing.T) {
 	}
 }
 
-func TestAddsItsFolderToTheLibraryOnce(t *testing.T) {
+func TestMakesItsLibraryOnce(t *testing.T) {
 	s, api := setup(t)
+	api.libraries[0].Language = "ro"
 	events := api.events
 	api.events = nil
 	run(t, s)
-	want(t, "nothing upcoming", api.pathCalls, 0)
+	want(t, "libraries with nothing upcoming", len(api.libraries), 1)
 	api.events = events
 	run(t, s)
 	run(t, s)
-	want(t, "paths", api.libraries[0].Paths, []string{"/mnt/media/tv", lib(s)})
-	want(t, "changes", api.pathCalls, 1)
+	want(t, "libraries", len(api.libraries), 2)
+	want(t, "language", api.libraries[1].Language, "ro")
+	want(t, "the person's library", api.libraries[0].Paths, []string{"/mnt/media/tv"})
+	want(t, "path changes", api.pathCalls, 0)
 }
 
-func TestOnlyEnabledSeriesLibraries(t *testing.T) {
+func TestReadsEverySeriesLibraryOnce(t *testing.T) {
 	s, api := setup(t)
-	api.libraries = append(api.libraries, silo.Library{ID: "4", Type: "movies", Enabled: true, Paths: []string{"/m"}}, silo.Library{ID: "5", Type: "series", Paths: []string{"/off"}})
+	api.libraries = append(api.libraries, silo.Library{ID: "4", Type: "movies", Enabled: true, Paths: []string{"/m"}},
+		silo.Library{ID: "5", Type: "series", Enabled: true, Paths: []string{"/anime"}}, silo.Library{ID: "6", Type: "series", Paths: []string{"/off"}})
 	run(t, s)
-	left, _ := os.ReadDir(s.Base)
-	want(t, "folders", len(left), 1)
-	want(t, "changes", api.pathCalls, 1)
+	want(t, "calendars", api.calendars, []string{"3", "5"})
+	run(t, s) // its own library is not a source
+	want(t, "calendars", api.calendars, []string{"3", "5", "3", "5"})
+}
+
+func TestLibraryTurnedOffIsLeftAlone(t *testing.T) {
+	s, api := setup(t)
+	run(t, s)
+	api.libraries[1].Enabled = false
+	api.events = []silo.Event{ep("e8", 8, "2027-01-15")}
+	r := run(t, s)
+	if len(r.Notes) != 1 || len(r.Created)+len(r.Removed) != 0 {
+		t.Fatalf("%+v", r)
+	}
+}
+
+// old puts a placeholder where version 0.2 kept it.
+func old(t *testing.T, s *Syncer, api *fakeAPI) string {
+	t.Helper()
+	name := filepath.Join(s.Base, "library-3")
+	os.MkdirAll(filepath.Join(name, filepath.Dir(file7)), 0o755)
+	os.WriteFile(filepath.Join(name, file7), []byte("old"), 0o644)
+	root, _ := os.OpenRoot(name)
+	defer root.Close()
+	if err := (folder{root}).save(Ledger{Entries: map[string]Entry{"e7": {Path: file7, SHA256: sum([]byte("old")), AirDate: "2027-01-12"}}}); err != nil {
+		t.Fatal(err)
+	}
+	api.libraries[0].Paths = append(api.libraries[0].Paths, name)
+	return name
+}
+
+func TestMovesOutOfThePersonsLibrary(t *testing.T) {
+	s, api := setup(t)
+	name := old(t, s, api)
+	r := run(t, s)
+	want(t, "removed", r.Removed, []string{file7})
+	want(t, "created", r.Created, []string{file7})
+	want(t, "the person's library", api.libraries[0].Paths, []string{"/mnt/media/tv"})
+	want(t, "own library", api.libraries[1].Paths, []string{lib(s)})
+	want(t, "scans", api.scans, []string{""})
+	if _, err := os.Lstat(name); err == nil {
+		t.Fatal("the old folder stays")
+	}
+	r = run(t, s)
+	want(t, "second run", len(r.Created)+len(r.Removed)+len(r.Libraries), 0)
+}
+
+func TestMoveKeepsAForeignFileListed(t *testing.T) {
+	s, api := setup(t)
+	name := old(t, s, api)
+	os.WriteFile(filepath.Join(name, "film.mkv"), []byte("mine"), 0o644)
+	run(t, s)
+	want(t, "paths", len(api.libraries[0].Paths), 2)
+	if _, err := os.Lstat(filepath.Join(name, "film.mkv")); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestRemoveAllUndoesEverything(t *testing.T) {
@@ -264,27 +336,31 @@ func TestRemoveAllUndoesEverything(t *testing.T) {
 	s.Set.RemoveAll, s.Set.DryRun = true, true
 	want(t, "announced", run(t, s).Removed, []string{file7})
 	want(t, "dry run keeps the file", exists(s, file7), true)
+	want(t, "dry run keeps the library", len(api.libraries), 2)
 	s.Set.DryRun = false
 	run(t, s)
-	want(t, "paths", api.libraries[0].Paths, []string{"/mnt/media/tv"})
+	want(t, "libraries", len(api.libraries), 1)
 	if _, err := os.Lstat(s.Base); err == nil {
 		t.Fatal("the folder stays")
 	}
-	want(t, "last scan is of the whole library", api.scans[len(api.scans)-1], "")
-	scans := len(api.scans)
 	run(t, s) // again, with nothing left
-	want(t, "scans", len(api.scans), scans)
-	want(t, "changes", api.pathCalls, 2)
 }
 
-func TestRemoveAllKeepsForeignFiles(t *testing.T) {
+func TestRemoveAllKeepsALibraryWithOtherContent(t *testing.T) {
 	s, api := setup(t)
 	run(t, s)
 	os.WriteFile(filepath.Join(lib(s), file7), []byte("a real film"), 0o644)
 	s.Set.RemoveAll = true
 	run(t, s)
 	want(t, "file", exists(s, file7), true)
-	want(t, "paths", len(api.libraries[0].Paths), 2)
+	want(t, "libraries", len(api.libraries), 2)
+
+	s, api = setup(t)
+	run(t, s)
+	api.libraries[1].Paths = append(api.libraries[1].Paths, "/mnt/media/more")
+	s.Set.RemoveAll = true
+	run(t, s)
+	want(t, "paths", api.libraries[1].Paths, []string{"/mnt/media/more"})
 }
 
 func TestSeriesWithoutIDIsSkipped(t *testing.T) {
