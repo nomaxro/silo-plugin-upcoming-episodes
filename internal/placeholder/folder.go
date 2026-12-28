@@ -35,9 +35,18 @@ type Ledger struct {
 	Empty   []string         `json:"empty"`   // scanned series folders left without a file, to remove on the next run
 }
 
-// folder is the placeholder folder. os.Root keeps every operation inside it,
-// symbolic links included.
+// folder is one library's placeholder folder. os.Root keeps every operation
+// inside it, symbolic links included. The root is nil when a dry run or a
+// cleanup finds no folder; its list is empty then.
 type folder struct{ root *os.Root }
+
+func (f folder) exists(name string) bool {
+	if f.root == nil {
+		return false
+	}
+	_, err := f.root.Lstat(name)
+	return err == nil
+}
 
 func (f folder) load() (Ledger, error) {
 	ledger := Ledger{Entries: map[string]Entry{}}

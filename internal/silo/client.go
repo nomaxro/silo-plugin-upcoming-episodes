@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -49,18 +50,38 @@ func New(serverURL, key, profile string) (*Client, error) {
 func (c *Client) SetProfile(id string) { c.profile = id }
 func (c *Client) Profile() string      { return c.profile }
 
+// maxWait bounds one pause Silo asks for.
+const maxWait = 2 * time.Minute
+
+// call sends one request. Silo limits how many a key may send: a 429 answer
+// means it did nothing, so call waits as long as it says and asks again.
 func (c *Client) call(ctx context.Context, method, path string, withProfile bool, in, out any) error {
+	for attempt := 1; ; attempt++ {
+		wait, err := c.once(ctx, method, path, withProfile, in, out)
+		if wait == 0 || attempt == 5 {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return errors.Join(err, ctx.Err())
+		case <-time.After(wait):
+		}
+	}
+}
+
+// once returns a wait with its error when the request may be sent again.
+func (c *Client) once(ctx context.Context, method, path string, withProfile bool, in, out any) (time.Duration, error) {
 	var body io.Reader
 	if in != nil {
 		data, err := json.Marshal(in)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		body = bytes.NewReader(data)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", "Bearer "+c.key)
@@ -73,40 +94,45 @@ func (c *Client) call(ctx context.Context, method, path string, withProfile bool
 	name, _, _ := strings.Cut(path, "?")
 	res, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("%s: %w", name, err)
+		return 0, fmt.Errorf("%s: %w", name, err)
 	}
 	defer res.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxBody+1))
 	if err != nil {
-		return fmt.Errorf("%s: %w", name, err)
+		return 0, fmt.Errorf("%s: %w", name, err)
 	}
 	if len(data) > maxBody {
-		return fmt.Errorf("%s: the answer is too large", name)
+		return 0, fmt.Errorf("%s: the answer is too large", name)
+	}
+	if res.StatusCode == http.StatusTooManyRequests {
+		seconds, _ := strconv.Atoi(res.Header.Get("Retry-After"))
+		return min(max(time.Duration(seconds)*time.Second, time.Second), maxWait), fmt.Errorf("%s: Silo asks for fewer requests (429)", name)
 	}
 	switch {
 	case res.StatusCode == http.StatusNotFound:
-		return fmt.Errorf("%s: %w", name, ErrNotFound)
+		return 0, fmt.Errorf("%s: %w", name, ErrNotFound)
 	case res.StatusCode == http.StatusUnauthorized:
-		return fmt.Errorf("%s: Silo refused the API key (401)", name)
+		return 0, fmt.Errorf("%s: Silo refused the API key (401)", name)
 	case res.StatusCode == http.StatusForbidden:
-		return fmt.Errorf("%s: the API key may not do this (403); use an unscoped key of an administrator account", name)
+		return 0, fmt.Errorf("%s: the API key may not do this (403); use an unscoped key of an administrator account", name)
 	case res.StatusCode < 200 || res.StatusCode > 299:
-		return fmt.Errorf("%s: Silo answered %d", name, res.StatusCode)
+		return 0, fmt.Errorf("%s: Silo answered %d", name, res.StatusCode)
 	}
 	if out == nil {
-		return nil
+		return 0, nil
 	}
 	if err := json.Unmarshal(data, out); err != nil {
-		return fmt.Errorf("%s: unexpected answer: %w", name, err)
+		return 0, fmt.Errorf("%s: unexpected answer: %w", name, err)
 	}
-	return nil
+	return 0, nil
 }
 
 type Library struct {
-	ID    string   `json:"id"`
-	Name  string   `json:"name"`
-	Type  string   `json:"type"`
-	Paths []string `json:"paths"`
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Type    string   `json:"type"`
+	Enabled bool     `json:"enabled"`
+	Paths   []string `json:"paths"`
 }
 
 func (c *Client) Libraries(ctx context.Context) ([]Library, error) {
@@ -114,6 +140,11 @@ func (c *Client) Libraries(ctx context.Context) ([]Library, error) {
 		Items []Library `json:"items"`
 	}
 	return out.Items, c.call(ctx, http.MethodGet, "/libraries", false, nil, &out)
+}
+
+// SetLibraryPaths replaces the paths of a library. Silo then rescans it.
+func (c *Client) SetLibraryPaths(ctx context.Context, id string, paths []string) error {
+	return c.call(ctx, http.MethodPatch, "/libraries/"+url.PathEscape(id), false, map[string][]string{"paths": paths}, nil)
 }
 
 // PrimaryProfile is the account's primary profile, or its first one.
@@ -219,7 +250,12 @@ func (c *Client) Files(ctx context.Context, episodeID string) (paths []string, k
 	return paths, true, nil
 }
 
-// Scan asks for a scan of a folder, which must exist.
+// Scan asks for a scan of a folder, which must exist, or with an empty path of
+// the whole library.
 func (c *Client) Scan(ctx context.Context, libraryID, path string) error {
-	return c.call(ctx, http.MethodPost, "/scan", false, map[string]string{"library_id": libraryID, "path": path}, nil)
+	body := map[string]string{"library_id": libraryID}
+	if path != "" {
+		body["path"] = path
+	}
+	return c.call(ctx, http.MethodPost, "/scan", false, body, nil)
 }

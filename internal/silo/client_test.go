@@ -52,3 +52,28 @@ func TestRejectsBadSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestWaitsWhenAskedTo(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if calls++; calls == 1 {
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		w.Write([]byte(`{"items":[{"id":"3"}]}`))
+	}))
+	defer srv.Close()
+	c, _ := New(srv.URL, "sa_x", "")
+	start := time.Now()
+	libraries, err := c.Libraries(context.Background())
+	if err != nil || len(libraries) != 1 || calls != 2 || time.Since(start) < time.Second {
+		t.Fatal(libraries, err, calls)
+	}
+	calls = 0
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := c.Libraries(ctx); err == nil || time.Since(start) > 1500*time.Millisecond {
+		t.Fatal("a cancelled wait must end at once")
+	}
+}

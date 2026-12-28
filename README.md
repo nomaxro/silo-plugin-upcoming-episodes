@@ -4,32 +4,35 @@ Arată în Silo episoadele care nu s-au lansat încă. Pentru fiecare episod vii
 
 ## Instalare
 
-1. **Creează un folder nou și gol**, în care Silo poate scrie, în afara folderelor media. În Docker, adaugă-l la `volumes`, lângă media:
+1. **Creează o cheie API** în Silo, dintr-un cont de administrator, fără restricții (scopes). Cheia are acces complet la server: nu o folosi în altă parte și revoc-o dacă dezinstalezi pluginul.
+2. **Încarcă pluginul** din administrarea Silo, la pluginuri: `plugin-linux-amd64`, sau `plugin-linux-arm64` pentru servere ARM.
+3. **Lipește cheia** în setările pluginului și salvează.
 
-   ```yaml
-   - /opt/silo/upcoming:/mnt/upcoming
-   ```
+Restul face pluginul, în cel mult o oră sau imediat ce rulezi „Sync upcoming episodes” din lista de sarcini:
 
-   Folderul trebuie să aparțină utilizatorului din `PUID`/`PGID` (implicit `1000:1000`). Repornește containerul.
-2. **Adaugă `/mnt/upcoming` ca a doua cale** la biblioteca de seriale din Silo.
-3. **Creează o cheie API** în Silo, dintr-un cont de administrator, fără restricții (scopes). Silo cere drepturi de administrator pentru a porni o scanare. Cheia are acces complet la server: nu o folosi în altă parte și revoc-o dacă dezinstalezi pluginul.
-4. **Încarcă pluginul** (`plugin-linux-amd64` sau `plugin-linux-arm64`) din administrarea Silo, la pluginuri.
-5. **Completează setările**: adresa (`http://127.0.0.1:8080` în containerul standard), cheia și folderul. Verificarea conexiunii spune ce lipsește.
-6. **Rulează o dată cu „Dry run” pornit.** Nu se scrie nimic; jurnalul serverului arată ce s-ar crea:
+- își creează folderul lângă pluginurile Silo (în containerul standard: `/config/silo/upcoming-episodes`);
+- îl adaugă la fiecare bibliotecă de seriale activă, câte un subfolder pentru fiecare;
+- creează substituenții și pornește scanarea.
 
-   ```bash
-   docker compose logs silo | grep upcoming-episodes
-   ```
+Nu trebuie modificat nimic în Docker, Proxmox sau LXC. Adresa `http://127.0.0.1:8080` e completată deja; schimb-o doar dacă Silo ascultă pe alt port în interiorul containerului.
 
-   Dacă lista e bună, oprește „Dry run”. Pluginul rulează apoi la fiecare 6 ore.
+Ca să vezi întâi ce ar face, pornește „Dry run”, rulează sarcina și citește jurnalul serverului:
 
-Ține folderul în afara căilor cunoscute de Sonarr, altfel Sonarr ar putea lua substituenții drept episoade.
+```bash
+docker logs --since 1h silo-server 2>&1 | grep upcoming-episodes
+```
+
+## Dezinstalare
+
+Pornește „Remove everything” și rulează sarcina o dată. Pluginul șterge substituenții și își scoate folderul din biblioteci. Așteaptă un minut, verifică dacă episoadele viitoare au dispărut, apoi dezinstalează-l.
 
 ## Reguli
 
+- Rulează la fiecare oră. Prima rulare poate dura câteva minute: lucrul continuă în fundal chiar dacă Silo arată sarcina ca terminată, iar jurnalul spune când s-a încheiat.
 - Creează substituenți pentru episoadele de azi până la 30 de zile în avans (configurabil).
 - Șterge un substituent când apare fișierul real, când episodul dispare din calendar sau la 7 zile după lansare (configurabil). Îl reface dacă data se schimbă.
 - Scrie doar în folderul lui și șterge doar fișiere pe care le-a creat și care nu s-au schimbat; le ține minte în `.silo-upcoming-episodes.json`.
+- Dintre setările bibliotecilor, schimbă doar lista de căi, și doar ca să-și adauge sau să-și scoată folderul.
 - Dacă Silo nu răspunde, se oprește fără să șteargă nimic. Un calendar complet gol nu duce la ștergeri, în afara celor expirate.
 
 ## Limite cunoscute
@@ -38,7 +41,6 @@ Arată în Silo episoadele care nu s-au lansat încă. Pentru fiecare episod vii
 - Serialele fără ID TVDB, TMDB sau IMDb sunt sărite.
 - Episoadele speciale (sezonul 0) nu sunt în calendarul Silo.
 - Serialele cu altă ordine a episoadelor decât cea implicită nu au fost testate.
-- Înainte de dezinstalare, șterge conținutul folderului și scanează biblioteca, altfel substituenții rămân.
 
 ## Dezvoltare
 

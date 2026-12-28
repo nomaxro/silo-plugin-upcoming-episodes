@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +16,6 @@ import (
 )
 
 type fakeAPI struct {
-	folder      string
 	events      []silo.Event
 	files       map[string][]string
 	hidden      bool
@@ -25,7 +25,20 @@ type fakeAPI struct {
 	scans       []string
 	profile     string
 	libraries   []silo.Library
+	pathCalls   int
 }
+
+func (f *fakeAPI) SetLibraryPaths(_ context.Context, id string, paths []string) error {
+	f.pathCalls++
+	for i := range f.libraries {
+		if f.libraries[i].ID == id {
+			f.libraries[i].Paths = paths
+		}
+	}
+	return nil
+}
+
+func lib(s *Syncer) string { return filepath.Join(s.Base, "library-3") }
 
 func (f *fakeAPI) Libraries(context.Context) ([]silo.Library, error) { return f.libraries, nil }
 func (f *fakeAPI) PrimaryProfile(context.Context) (string, error)    { return "1", nil }
@@ -40,6 +53,12 @@ func (f *fakeAPI) Files(_ context.Context, id string) ([]string, bool, error) {
 }
 func (f *fakeAPI) Scan(_ context.Context, _ string, path string) error {
 	f.scans = append(f.scans, path)
+	if path == "" {
+		return nil
+	}
+	if !slices.Contains(f.libraries[0].Paths, filepath.Dir(path)) { // as Silo does
+		return errors.New("400 outside the library")
+	}
 	if _, err := os.Stat(path); err != nil { // as Silo does
 		return errors.New("400 Path does not exist")
 	}
@@ -53,11 +72,11 @@ func ep(id string, n int, date string) silo.Event {
 }
 
 func setup(t *testing.T) (*Syncer, *fakeAPI) {
-	dir := t.TempDir()
-	api := &fakeAPI{folder: dir, files: map[string][]string{}, series: silo.Series{TVDB: "42"},
-		libraries: []silo.Library{{ID: "3", Name: "TV", Type: "series", Paths: []string{"/mnt/media/tv", dir}}},
+	dir := filepath.Join(t.TempDir(), "upcoming-episodes")
+	api := &fakeAPI{files: map[string][]string{}, series: silo.Series{TVDB: "42"},
+		libraries: []silo.Library{{ID: "3", Name: "TV", Type: "series", Enabled: true, Paths: []string{"/mnt/media/tv"}}},
 		events:    []silo.Event{ep("e6", 6, "2027-01-09"), ep("e7", 7, "2027-01-12")}}
-	return &Syncer{API: api, Set: Settings{Folder: dir, Language: "ro", DaysAhead: 30, KeepDays: 7},
+	return &Syncer{API: api, Base: dir, Set: Settings{Language: "ro", DaysAhead: 30, KeepDays: 7},
 		Now: func() time.Time { return time.Date(2027, 1, 10, 9, 0, 0, 0, time.Local) },
 		Encode: func(_ context.Context, c video.Card) ([]byte, error) {
 			return []byte(c.Episode + video.ReleaseText(c.Date, c.Language)), nil
@@ -81,14 +100,14 @@ func want(t *testing.T, what string, got, expected any) {
 }
 
 func exists(s *Syncer, name string) bool {
-	_, err := os.Lstat(filepath.Join(s.Set.Folder, name))
+	_, err := os.Lstat(filepath.Join(lib(s), name))
 	return err == nil
 }
 
 func TestCreatesOnlyUpcomingOnceAndScans(t *testing.T) {
 	s, api := setup(t)
 	want(t, "created", run(t, s).Created, []string{file7}) // e6 aired yesterday
-	want(t, "scan", api.scans, []string{filepath.Join(s.Set.Folder, "Dark Harbor {tvdb-42}")})
+	want(t, "scan", api.scans, []string{filepath.Join(lib(s), "Dark Harbor {tvdb-42}")})
 	r := run(t, s)
 	if len(r.Created)+len(r.Refreshed)+len(r.Removed) != 0 || len(api.scans) != 1 {
 		t.Fatalf("a second run changed something: %+v", r)
@@ -98,7 +117,7 @@ func TestCreatesOnlyUpcomingOnceAndScans(t *testing.T) {
 func TestRemovedWhenRealFileArrives(t *testing.T) {
 	s, api := setup(t)
 	run(t, s)
-	api.files["e7"] = []string{filepath.Join(s.Set.Folder, file7)}
+	api.files["e7"] = []string{filepath.Join(lib(s), file7)}
 	want(t, "own file is not a real one", len(run(t, s).Removed), 0)
 	api.files["e7"] = append(api.files["e7"], "/mnt/media/tv/Dark Harbor/S02E07.mkv")
 	want(t, "removed", run(t, s).Removed, []string{file7})
@@ -127,7 +146,7 @@ func TestNewDateRedraws(t *testing.T) {
 	run(t, s)
 	api.events[1].AirDate = "2027-01-19"
 	want(t, "refreshed", run(t, s).Refreshed, []string{file7})
-	data, _ := os.ReadFile(filepath.Join(s.Set.Folder, file7))
+	data, _ := os.ReadFile(filepath.Join(lib(s), file7))
 	want(t, "card", string(data), "S02E07Se lansează pe 19 ianuarie 2027")
 }
 
@@ -156,7 +175,7 @@ func TestDroppedEpisodeIsRemoved(t *testing.T) {
 func TestForeignFilesAreNeverTouched(t *testing.T) {
 	s, api := setup(t)
 	run(t, s)
-	full := filepath.Join(s.Set.Folder, file7)
+	full := filepath.Join(lib(s), file7)
 	os.WriteFile(full, []byte("a real film"), 0o644)
 	api.events[1].AirDate = "2027-01-19"
 	run(t, s)
@@ -166,7 +185,7 @@ func TestForeignFilesAreNeverTouched(t *testing.T) {
 	want(t, "replaced file", string(data), "a real film")
 
 	s, _ = setup(t)
-	full = filepath.Join(s.Set.Folder, file7)
+	full = filepath.Join(lib(s), file7)
 	os.MkdirAll(filepath.Dir(full), 0o755)
 	os.WriteFile(full, []byte("mine"), 0o644)
 	want(t, "created over a file", len(run(t, s).Created), 0)
@@ -177,7 +196,8 @@ func TestForeignFilesAreNeverTouched(t *testing.T) {
 func TestSymlinkOutOfFolderIsRefused(t *testing.T) {
 	s, _ := setup(t)
 	outside := t.TempDir()
-	os.Symlink(outside, filepath.Join(s.Set.Folder, "Dark Harbor {tvdb-42}"))
+	os.MkdirAll(lib(s), 0o755)
+	os.Symlink(outside, filepath.Join(lib(s), "Dark Harbor {tvdb-42}"))
 	s.Run(context.Background())
 	if left, _ := os.ReadDir(outside); len(left) != 0 {
 		t.Fatal("wrote outside the placeholder folder")
@@ -188,9 +208,8 @@ func TestDryRunChangesNothing(t *testing.T) {
 	s, api := setup(t)
 	s.Set.DryRun = true
 	want(t, "created", run(t, s).Created, []string{file7})
-	left, _ := os.ReadDir(s.Set.Folder)
-	if len(left) != 0 || len(api.scans) != 0 {
-		t.Fatal("a dry run wrote or scanned")
+	if _, err := os.Lstat(s.Base); err == nil || len(api.scans) != 0 || api.pathCalls != 0 {
+		t.Fatal("a dry run wrote, scanned or changed the library")
 	}
 }
 
@@ -207,14 +226,65 @@ func TestFailedScanIsRetried(t *testing.T) {
 	want(t, "scans after success", len(api.scans), 2)
 }
 
-func TestFolderMustBeItsOwnLibraryPath(t *testing.T) {
+func TestOverlappingLibraryPathIsRefused(t *testing.T) {
 	s, api := setup(t)
-	for name, paths := range map[string][]string{"not a path of the library": {"/mnt/media/tv"}, "overlap": {s.Set.Folder, filepath.Dir(s.Set.Folder)}} {
-		api.libraries[0].Paths = paths
+	for _, p := range []string{s.Base, filepath.Dir(s.Base), filepath.Join(s.Base, "library-9")} {
+		api.libraries[0].Paths = []string{"/mnt/media/tv", p}
 		if _, err := s.Run(context.Background()); err == nil {
-			t.Fatal(name + " was accepted")
+			t.Fatal(p + " was accepted")
 		}
 	}
+}
+
+func TestAddsItsFolderToTheLibraryOnce(t *testing.T) {
+	s, api := setup(t)
+	events := api.events
+	api.events = nil
+	run(t, s)
+	want(t, "nothing upcoming", api.pathCalls, 0)
+	api.events = events
+	run(t, s)
+	run(t, s)
+	want(t, "paths", api.libraries[0].Paths, []string{"/mnt/media/tv", lib(s)})
+	want(t, "changes", api.pathCalls, 1)
+}
+
+func TestOnlyEnabledSeriesLibraries(t *testing.T) {
+	s, api := setup(t)
+	api.libraries = append(api.libraries, silo.Library{ID: "4", Type: "movies", Enabled: true, Paths: []string{"/m"}}, silo.Library{ID: "5", Type: "series", Paths: []string{"/off"}})
+	run(t, s)
+	left, _ := os.ReadDir(s.Base)
+	want(t, "folders", len(left), 1)
+	want(t, "changes", api.pathCalls, 1)
+}
+
+func TestRemoveAllUndoesEverything(t *testing.T) {
+	s, api := setup(t)
+	run(t, s)
+	s.Set.RemoveAll, s.Set.DryRun = true, true
+	want(t, "announced", run(t, s).Removed, []string{file7})
+	want(t, "dry run keeps the file", exists(s, file7), true)
+	s.Set.DryRun = false
+	run(t, s)
+	want(t, "paths", api.libraries[0].Paths, []string{"/mnt/media/tv"})
+	if _, err := os.Lstat(s.Base); err == nil {
+		t.Fatal("the folder stays")
+	}
+	want(t, "last scan is of the whole library", api.scans[len(api.scans)-1], "")
+	scans := len(api.scans)
+	run(t, s) // again, with nothing left
+	want(t, "scans", len(api.scans), scans)
+	want(t, "changes", api.pathCalls, 2)
+}
+
+func TestRemoveAllKeepsForeignFiles(t *testing.T) {
+	s, api := setup(t)
+	run(t, s)
+	os.WriteFile(filepath.Join(lib(s), file7), []byte("a real film"), 0o644)
+	s.Set.RemoveAll = true
+	run(t, s)
+	want(t, "file", exists(s, file7), true)
+	want(t, "paths", len(api.libraries[0].Paths), 2)
 }
 
 func TestSeriesWithoutIDIsSkipped(t *testing.T) {
@@ -244,7 +314,7 @@ func TestTwoSeasonsLeaveNoFolders(t *testing.T) {
 		api.files[id] = []string{"/mnt/media/tv/" + id + ".mkv"}
 	}
 	want(t, "removed", len(run(t, s).Removed), 2)
-	os.Mkdir(filepath.Join(s.Set.Folder, "Dark Harbor {tvdb-42}/Season 02"), 0o755) // left behind
+	os.Mkdir(filepath.Join(lib(s), "Dark Harbor {tvdb-42}/Season 02"), 0o755) // left behind
 	run(t, s)
 	if exists(s, "Dark Harbor {tvdb-42}") {
 		t.Fatal("an empty folder stays")
