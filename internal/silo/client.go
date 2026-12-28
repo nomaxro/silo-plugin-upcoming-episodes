@@ -322,3 +322,78 @@ func (c *Client) Scan(ctx context.Context, libraryID, path string) error {
 	}
 	return c.call(ctx, http.MethodPost, "/scan", false, body, nil)
 }
+
+// Request is a title someone asked for.
+type Request struct {
+	MediaType string `json:"media_type"` // movie or series
+	TMDB      int    `json:"tmdb_id"`
+	TVDB      int    `json:"tvdb_id"`
+	Title     string `json:"title"`
+	Seasons   []int  `json:"seasons"`            // empty: all of them
+	ContentID string `json:"library_content_id"` // set once the title is in a library
+}
+
+// Requests lists one view of the request queue: needs_approval, in_progress
+// (approved, queued or downloading) or failed.
+func (c *Client) Requests(ctx context.Context, view string) ([]Request, error) {
+	var all []Request
+	for cursor := ""; ; {
+		q := url.Values{"view": {view}, "limit": {"50"}}
+		if cursor != "" {
+			q.Set("cursor", cursor)
+		}
+		var out struct {
+			Items []Request `json:"items"`
+			Page  struct {
+				Next string `json:"next_cursor"`
+			} `json:"page"`
+		}
+		if err := c.call(ctx, http.MethodGet, "/admin/requests?"+q.Encode(), false, nil, &out); err != nil {
+			return nil, err
+		}
+		all = append(all, out.Items...)
+		if out.Page.Next == "" {
+			return all, nil
+		}
+		if out.Page.Next == cursor {
+			return nil, errors.New("/admin/requests: the list does not end")
+		}
+		cursor = out.Page.Next
+	}
+}
+
+// CreateLocalLibrary makes a library for movies and series that Silo describes
+// only from the .nfo files next to them. No online source may touch it: one
+// would give a title its real id, and Silo would then take the request for it
+// as fulfilled.
+func (c *Client) CreateLocalLibrary(ctx context.Context, name, path, language string) error {
+	var defaults, chain providerChain
+	if err := c.call(ctx, http.MethodGet, "/libraries/provider-defaults?library_type=mixed", false, nil, &defaults); err != nil {
+		return err
+	}
+	for _, level := range defaults.Levels {
+		kept := level.Entries[:0:0]
+		for _, entry := range level.Entries {
+			if entry.Capability == "nfo" {
+				entry.Enabled = true
+				kept = append(kept, entry)
+			}
+		}
+		switch level.Level {
+		case "movie", "series", "season", "episode":
+			if len(kept) == 0 {
+				return errors.New("this Silo has no reader for .nfo files, which requested titles need")
+			}
+			level.Entries = kept
+			chain.Levels = append(chain.Levels, level)
+		}
+	}
+	if len(chain.Levels) != 4 {
+		return errors.New("Silo did not list its metadata sources for movies and series")
+	}
+	return c.call(ctx, http.MethodPost, "/libraries", false, map[string]any{
+		"name": name, "type": "mixed", "paths": []string{path}, "metadata_language": language, "providers": chain,
+		"realtime_monitoring": false, "trickplay_enabled": false, "trickplay_generate": false,
+		"chapter_thumbnails_enabled": false, "intro_detection_enabled": false,
+	}, nil)
+}

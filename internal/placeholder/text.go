@@ -7,12 +7,20 @@ import (
 
 var roMonths = [...]string{"ianuarie", "februarie", "martie", "aprilie", "mai", "iunie", "iulie", "august", "septembrie", "octombrie", "noiembrie", "decembrie"}
 
+// dateText is a date in words, such as "12 ianuarie 2027".
+func dateText(date time.Time, language string) string {
+	if language == "en" {
+		return date.Format("2 January 2006")
+	}
+	return fmt.Sprintf("%d %s %d", date.Day(), roMonths[date.Month()-1], date.Year())
+}
+
 // releaseText is the date line, such as "Se lansează pe 12 ianuarie 2027".
 func releaseText(date time.Time, language string) string {
 	if language == "en" {
-		return "Airs " + date.Format("2 January 2006")
+		return "Airs " + dateText(date, language)
 	}
-	return fmt.Sprintf("Se lansează pe %d %s %d", date.Day(), roMonths[date.Month()-1], date.Year())
+	return "Se lansează pe " + dateText(date, language)
 }
 
 // content is a placeholder file: plain text under a video's name. Silo lists

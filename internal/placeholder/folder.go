@@ -23,14 +23,14 @@ const ledgerName = ".silo-upcoming-episodes.json"
 type Entry struct {
 	Path    string `json:"path"` // relative to the folder, with slashes
 	SHA256  string `json:"sha256"`
-	AirDate string `json:"air_date"`
+	AirDate string `json:"air_date,omitempty"`
 	Text    string `json:"text"` // what the card says; a change redraws it
 }
 
 // Ledger records every file the plugin wrote. Nothing outside it is ever
 // changed or deleted.
 type Ledger struct {
-	Entries map[string]Entry `json:"entries"` // by episode content id
+	Entries map[string]Entry `json:"entries"` // by episode content id, or by requested title and file
 	Scans   []string         `json:"scans"`   // changed series folders Silo has not been asked to scan yet
 	Empty   []string         `json:"empty"`   // scanned series folders left without a file, to remove on the next run
 }
@@ -123,7 +123,9 @@ func (f folder) remove(entry Entry) error {
 	if err := f.root.Remove(entry.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	_ = f.root.Remove(path.Dir(entry.Path)) // fails, as it should, unless empty
+	if season := path.Dir(entry.Path); season != seriesFolder(entry.Path) {
+		_ = f.root.Remove(season) // fails, as it should, unless empty
+	}
 	return nil
 }
 

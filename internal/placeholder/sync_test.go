@@ -26,6 +26,8 @@ type fakeAPI struct {
 	libraries   []silo.Library
 	pathCalls   int
 	calendars   []string
+	requests    map[string][]silo.Request
+	requestErr  error
 }
 
 func (f *fakeAPI) SetLibraryPaths(_ context.Context, id string, paths []string) error {
@@ -46,6 +48,15 @@ func (f *fakeAPI) CreateLibrary(_ context.Context, name, path string, like silo.
 
 func (f *fakeAPI) DeleteLibrary(_ context.Context, id string) error {
 	f.libraries = slices.DeleteFunc(f.libraries, func(l silo.Library) bool { return l.ID == id })
+	return nil
+}
+
+func (f *fakeAPI) Requests(_ context.Context, view string) ([]silo.Request, error) {
+	return f.requests[view], f.requestErr
+}
+
+func (f *fakeAPI) CreateLocalLibrary(_ context.Context, name, path, language string) error {
+	f.libraries = append(f.libraries, silo.Library{ID: "60", Name: name, Type: "mixed", Enabled: true, Paths: []string{path}, Language: language})
 	return nil
 }
 

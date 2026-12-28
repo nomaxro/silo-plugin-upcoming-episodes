@@ -1,5 +1,5 @@
-// Package placeholder keeps one short video per upcoming episode in a folder
-// of its own.
+// Package placeholder keeps one unplayable file per upcoming episode, and per
+// requested title, in folders of its own.
 package placeholder
 
 import (
@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,9 +20,9 @@ import (
 )
 
 type Settings struct {
-	ServerURL, APIKey, ProfileID, Language string
-	DaysAhead, KeepDays                    int
-	DryRun, RemoveAll                      bool
+	ServerURL, APIKey, ProfileID, Language, TMDBKey string
+	DaysAhead, KeepDays                             int
+	Requested, DryRun, RemoveAll                    bool
 }
 
 // API is what the sync needs from Silo.
@@ -37,10 +38,13 @@ type API interface {
 	SetLibraryPaths(ctx context.Context, libraryID string, paths []string) error
 	CreateLibrary(ctx context.Context, name, path string, like silo.Library) (silo.Library, error)
 	DeleteLibrary(ctx context.Context, libraryID string) error
+	Requests(ctx context.Context, view string) ([]silo.Request, error)
+	CreateLocalLibrary(ctx context.Context, name, path, language string) error
 }
 
 type Syncer struct {
 	API    API
+	Titles Titles // nil without a TMDB key
 	Base   string // holds the plugin's files, and nothing else
 	Set    Settings
 	Now    func() time.Time
@@ -57,6 +61,7 @@ type Report struct {
 type Libraries struct {
 	Sources []silo.Library // the person's series libraries, read only
 	Own     *silo.Library  // the plugin's own, nil until it is made
+	Soon    *silo.Library  // the plugin's library of requested titles, nil until it is made
 	Old     []silo.Library // sources that still hold a folder of version 0.2
 }
 
@@ -81,11 +86,13 @@ func (s *Syncer) Prepare(ctx context.Context) (Libraries, error) {
 		return found, err
 	}
 	for _, library := range libraries {
-		own, old := false, false
+		own, soon, old := false, false, false
 		for _, p := range library.Paths {
 			switch p = filepath.Clean(p); {
 			case p == s.dir():
 				own = true
+			case p == s.soonDir():
+				soon = true
 			case p == s.oldDir(library):
 				old = true
 			case p == s.Base || within(p, s.Base) || within(s.Base, p):
@@ -94,6 +101,10 @@ func (s *Syncer) Prepare(ctx context.Context) (Libraries, error) {
 		}
 		if own {
 			found.Own = &library
+			continue
+		}
+		if soon {
+			found.Soon = &library
 			continue
 		}
 		if old {
@@ -146,9 +157,10 @@ func (s *Syncer) Run(ctx context.Context) (Report, error) {
 		return report, err
 	}
 	if s.Set.RemoveAll {
-		return report, s.removeOwn(ctx, libraries.Own, &report)
+		return report, errors.Join(s.removeOwn(ctx, libraries.Own, s.dir(), &report), s.removeOwn(ctx, libraries.Soon, s.soonDir(), &report))
 	}
-	return report, s.sync(ctx, libraries, &report)
+	// The two libraries do not depend on each other.
+	return report, errors.Join(s.sync(ctx, libraries, &report), s.syncSoon(ctx, libraries.Soon, &report))
 }
 
 // leaveOld takes the folders of version 0.2 out of the person's libraries.
@@ -191,20 +203,20 @@ func (s *Syncer) leaveOld(ctx context.Context, old []silo.Library, report *Repor
 	return errors.Join(errs...)
 }
 
-// removeOwn deletes the placeholders and the plugin's library.
-func (s *Syncer) removeOwn(ctx context.Context, own *silo.Library, report *Report) error {
-	empty, err := s.clear(s.dir(), report)
+// removeOwn deletes the placeholders in one of the plugin's folders and its library.
+func (s *Syncer) removeOwn(ctx context.Context, own *silo.Library, name string, report *Report) error {
+	empty, err := s.clear(name, report)
 	if err != nil {
 		return err
 	}
 	if !empty {
-		report.Notes = append(report.Notes, s.dir()+": still holds files, so the library stays")
+		report.Notes = append(report.Notes, name+": still holds files, so the library stays")
 		return nil
 	}
 	if own != nil {
 		// A path someone added means the library is no longer the plugin's alone.
 		if len(own.Paths) > 1 {
-			err = s.dropPath(ctx, *own, s.dir(), report)
+			err = s.dropPath(ctx, *own, name, report)
 		} else {
 			report.Libraries = append(report.Libraries, own.Name+" deleted")
 			if !s.Set.DryRun {
@@ -216,7 +228,7 @@ func (s *Syncer) removeOwn(ctx context.Context, own *silo.Library, report *Repor
 		}
 	}
 	if !s.Set.DryRun {
-		s.removeDir(s.dir())
+		s.removeDir(name)
 		_ = os.Remove(s.Base) // fails, as it should, unless empty
 	}
 	return nil
@@ -347,10 +359,37 @@ func within(parent, child string) bool {
 }
 
 type change struct {
-	event  silo.Event
-	date   time.Time
+	id     string
 	entry  Entry
+	data   []byte
 	redraw bool
+}
+
+// today is noon of the current day, comparable with a release date's noon.
+func (s *Syncer) today() time.Time {
+	now := s.Now()
+	return time.Date(now.Year(), now.Month(), now.Day(), 12, 0, 0, 0, time.UTC)
+}
+
+// openRequests lists the requests Silo could still complete by itself.
+func (s *Syncer) openRequests(ctx context.Context) ([]silo.Request, error) {
+	var open []silo.Request
+	for _, view := range []string{"needs_approval", "in_progress", "failed"} {
+		found, err := s.API.Requests(ctx, view)
+		if err != nil {
+			return nil, err
+		}
+		open = append(open, found...)
+	}
+	return open, nil
+}
+
+// requested reports whether someone asked for that season of a series.
+func requested(open []silo.Request, seriesID string, show silo.Series, season int) bool {
+	return slices.ContainsFunc(open, func(r silo.Request) bool {
+		same := r.ContentID == seriesID || (r.TMDB > 0 && strconv.Itoa(r.TMDB) == show.TMDB) || (r.TVDB > 0 && strconv.Itoa(r.TVDB) == show.TVDB)
+		return r.MediaType == "series" && same && slices.Contains(r.Seasons, season)
+	})
 }
 
 // sync updates the placeholders. Anything it cannot read from Silo stops it
@@ -366,10 +405,14 @@ func (s *Syncer) sync(ctx context.Context, libraries Libraries, report *Report) 
 	}
 	defer done()
 
-	now := s.Now()
-	today := time.Date(now.Year(), now.Month(), now.Day(), 12, 0, 0, 0, time.UTC)
+	today := s.today()
 	oldest := today.AddDate(0, 0, -s.Set.KeepDays)
 	events, err := s.calendar(ctx, libraries.Sources, oldest, today.AddDate(0, 0, s.Set.DaysAhead))
+	if err != nil {
+		return err
+	}
+
+	open, err := s.openRequests(ctx)
 	if err != nil {
 		return err
 	}
@@ -406,6 +449,15 @@ func (s *Syncer) sync(ctx context.Context, libraries Libraries, report *Report) 
 			}
 			series[ev.SeriesID] = show
 		}
+		// Silo counts a file of an aired episode towards a requested season,
+		// playable or not, and could close the request before the episode
+		// arrives. A day of margin covers time zones and the hour between runs.
+		if !date.After(today.AddDate(0, 0, 1)) && requested(open, ev.SeriesID, show, ev.Season) {
+			if have {
+				removals = append(removals, ev.ContentID)
+			}
+			continue
+		}
 		tag := idTag(show)
 		if tag == "" {
 			report.Notes = append(report.Notes, label(ev)+": the series has no TVDB, TMDB or IMDb id, so Silo could not tie a file to it")
@@ -429,7 +481,7 @@ func (s *Syncer) sync(ctx context.Context, libraries Libraries, report *Report) 
 			report.Notes = append(report.Notes, next.Path+": already there and not written by this plugin, left alone")
 			continue
 		}
-		writes = append(writes, change{ev, date, next, have})
+		writes = append(writes, change{ev.ContentID, next, []byte(next.Text), have})
 	}
 	for id, entry := range ledger.Entries {
 		date, err := time.Parse(time.DateOnly, entry.AirDate)
@@ -443,6 +495,18 @@ func (s *Syncer) sync(ctx context.Context, libraries Libraries, report *Report) 
 	sort.Strings(removals)
 
 	// ---- Act ----
+	return s.apply(ctx, dir, &ledger, s.dir(), libraries.Own, removals, writes, report, func() error {
+		report.Libraries = append(report.Libraries, s.libraryName()+" made")
+		if s.Set.DryRun {
+			return nil
+		}
+		_, err := s.API.CreateLibrary(ctx, s.libraryName(), s.dir(), libraries.model())
+		return err
+	})
+}
+
+// apply removes and writes files, then makes the library or asks for scans.
+func (s *Syncer) apply(ctx context.Context, dir folder, ledger *Ledger, name string, own *silo.Library, removals []string, writes []change, report *Report, makeLibrary func() error) error {
 	if !s.Set.DryRun && len(ledger.Empty) > 0 {
 		for _, top := range ledger.Empty {
 			if !ledger.used(top) {
@@ -450,7 +514,7 @@ func (s *Syncer) sync(ctx context.Context, libraries Libraries, report *Report) 
 			}
 		}
 		ledger.Empty = nil
-		if err := dir.save(ledger); err != nil {
+		if err := dir.save(*ledger); err != nil {
 			return err
 		}
 	}
@@ -470,7 +534,7 @@ func (s *Syncer) sync(ctx context.Context, libraries Libraries, report *Report) 
 		}
 		if current == ours {
 			ledger.queueScan(entry.Path)
-			if err := dir.save(ledger); err != nil {
+			if err := dir.save(*ledger); err != nil {
 				return err
 			}
 			if err := dir.remove(entry); err != nil {
@@ -478,13 +542,13 @@ func (s *Syncer) sync(ctx context.Context, libraries Libraries, report *Report) 
 			}
 		}
 		delete(ledger.Entries, id)
-		if err := dir.save(ledger); err != nil {
+		if err := dir.save(*ledger); err != nil {
 			return err
 		}
 	}
 	for _, w := range writes {
 		if !s.Set.DryRun {
-			if err := s.write(dir, &ledger, w); err != nil {
+			if err := s.write(dir, ledger, w); err != nil {
 				return err
 			}
 		}
@@ -496,27 +560,22 @@ func (s *Syncer) sync(ctx context.Context, libraries Libraries, report *Report) 
 	}
 	// The library is made once there is something in it: Silo announces nothing
 	// it finds in a new library's first scan.
-	if libraries.Own == nil && len(ledger.Entries)+len(writes) > 0 {
-		report.Libraries = append(report.Libraries, s.libraryName()+" made")
-		if s.Set.DryRun {
-			return nil
-		}
-		if _, err := s.API.CreateLibrary(ctx, s.libraryName(), s.dir(), libraries.model()); err != nil {
+	if own == nil && len(ledger.Entries)+len(writes) > 0 {
+		if err := makeLibrary(); err != nil || s.Set.DryRun {
 			return err
 		}
 		ledger.Scans = nil // the first scan covers them
-		return dir.save(ledger)
+		return dir.save(*ledger)
 	}
-	if s.Set.DryRun || libraries.Own == nil {
+	if s.Set.DryRun || own == nil {
 		return nil
 	}
-	return s.scan(ctx, dir, &ledger, *libraries.Own)
+	return s.scan(ctx, dir, ledger, name, *own)
 }
 
 // write records the file before it appears, so an interrupted run never
 // leaves a file the plugin does not know as its own.
 func (s *Syncer) write(dir folder, ledger *Ledger, w change) error {
-	data := []byte(w.entry.Text)
 	if err := dir.root.MkdirAll(path.Dir(w.entry.Path), 0o755); err != nil {
 		return err
 	}
@@ -525,25 +584,25 @@ func (s *Syncer) write(dir folder, ledger *Ledger, w change) error {
 			return err
 		}
 	}
-	w.entry.SHA256 = sum(data)
-	ledger.Entries[w.event.ContentID] = w.entry
+	w.entry.SHA256 = sum(w.data)
+	ledger.Entries[w.id] = w.entry
 	ledger.queueScan(w.entry.Path)
 	if err := dir.save(*ledger); err != nil {
 		return err
 	}
-	return dir.replace(w.entry.Path, data)
+	return dir.replace(w.entry.Path, w.data)
 }
 
 // scan asks Silo to look at each changed series folder. What fails stays on
 // the list for the next run.
-func (s *Syncer) scan(ctx context.Context, dir folder, ledger *Ledger, library silo.Library) error {
+func (s *Syncer) scan(ctx context.Context, dir folder, ledger *Ledger, name string, library silo.Library) error {
 	var failed []string
 	var errs []error
 	for _, top := range ledger.Scans {
 		if _, err := dir.root.Lstat(top); errors.Is(err, os.ErrNotExist) {
 			continue // someone removed it; the library's own scans will notice
 		}
-		if err := s.API.Scan(ctx, library.ID, filepath.Join(s.dir(), top)); err != nil {
+		if err := s.API.Scan(ctx, library.ID, filepath.Join(name, top)); err != nil {
 			errs = append(errs, err)
 			failed = append(failed, top)
 		} else if !ledger.used(top) {

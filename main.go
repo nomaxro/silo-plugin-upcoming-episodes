@@ -1,5 +1,5 @@
-// Command silo-plugin-upcoming-episodes shows episodes that have not aired
-// yet in Silo, as short placeholder videos with their release date.
+// Command silo-plugin-upcoming-episodes shows episodes that have not aired yet,
+// and requested titles that have not arrived, in Silo with their release date.
 package main
 
 import (
@@ -20,6 +20,7 @@ import (
 
 	"github.com/nomaxro/silo-plugin-upcoming-episodes/internal/placeholder"
 	"github.com/nomaxro/silo-plugin-upcoming-episodes/internal/silo"
+	"github.com/nomaxro/silo-plugin-upcoming-episodes/internal/tmdb"
 )
 
 //go:embed manifest.json
@@ -37,8 +38,8 @@ type plugin struct {
 	wait     time.Duration // how long a call waits for the work it started
 }
 
-// Silo gives a scheduled task 10 seconds, too short for a first run that draws
-// many videos. The work goes on after the call, up to runLimit: well under the
+// Silo gives a scheduled task 10 seconds, too short for a first run with
+// many titles. The work goes on after the call, up to runLimit: well under the
 // 30 minutes after which Silo stops an unused plugin. A run cut short is safe,
 // the next one continues from the list on disk.
 const (
@@ -47,7 +48,7 @@ const (
 )
 
 func settingsFrom(entries []*pluginv1.ConfigEntry) placeholder.Settings {
-	s := placeholder.Settings{DaysAhead: 30, KeepDays: 7, Language: "ro", ServerURL: "http://127.0.0.1:8080"}
+	s := placeholder.Settings{DaysAhead: 30, KeepDays: 7, Requested: true, Language: "ro", ServerURL: "http://127.0.0.1:8080"}
 	for _, entry := range entries {
 		if entry.GetKey() != "settings" {
 			continue
@@ -55,6 +56,7 @@ func settingsFrom(entries []*pluginv1.ConfigEntry) placeholder.Settings {
 		f := entry.GetValue().GetFields()
 		text := func(key string) string { return strings.TrimSpace(f[key].GetStringValue()) }
 		s.APIKey, s.ProfileID = text("api_key"), text("profile_id")
+		s.TMDBKey = text("tmdb_api_key")
 		if v := text("server_url"); v != "" {
 			s.ServerURL = v
 		}
@@ -66,6 +68,9 @@ func settingsFrom(entries []*pluginv1.ConfigEntry) placeholder.Settings {
 		}
 		if text("language") == "en" {
 			s.Language = "en"
+		}
+		if v, ok := f["requested"].GetKind().(*structpb.Value_BoolValue); ok {
+			s.Requested = v.BoolValue
 		}
 		if v, ok := f["dry_run"].GetKind().(*structpb.Value_BoolValue); ok {
 			s.DryRun = v.BoolValue
@@ -106,7 +111,11 @@ func syncer(s placeholder.Settings) (*placeholder.Syncer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &placeholder.Syncer{API: client, Base: base, Set: s, Now: time.Now, Settle: 10 * time.Second}, nil
+	out := &placeholder.Syncer{API: client, Base: base, Set: s, Now: time.Now, Settle: 10 * time.Second}
+	if s.TMDBKey != "" {
+		out.Titles = tmdb.New(s.TMDBKey)
+	}
+	return out, nil
 }
 
 func (p *plugin) configure(_ context.Context, entries []*pluginv1.ConfigEntry) error {
@@ -194,6 +203,11 @@ func check(ctx context.Context, settings placeholder.Settings) error {
 	today := time.Now()
 	if _, err := s.API.Calendar(ctx, libraries.Sources[0].ID, today, today); err != nil {
 		return err
+	}
+	if settings.Requested && settings.TMDBKey != "" {
+		if err := tmdb.New(settings.TMDBKey).Check(ctx); err != nil {
+			return err
+		}
 	}
 	dir := s.Base // or the closest folder above it that exists
 	for {

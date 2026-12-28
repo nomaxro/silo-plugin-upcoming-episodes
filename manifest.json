@@ -1,6 +1,6 @@
 {
   "plugin_id": "nomaxro.upcoming-episodes",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "checksum": "__CHECKSUM__",
   "silo_api_version": "v1",
   "supported_platforms": [
@@ -9,9 +9,9 @@
   ],
   "presentation": {
     "display_name": "Upcoming Episodes",
-    "summary": "Shows episodes that have not aired yet with their release date.",
-    "description_markdown": "Reads Silo's calendar and keeps one small placeholder file per upcoming episode in a library of its own. Silo lists it with the other episodes of its series, in every app, and refuses to play it until the real episode arrives.",
-    "setup_markdown": "1. Create an **unscoped API key** on an administrator account and paste it below.\n2. Save. The plugin does the rest within the hour, or at once when you run **Sync upcoming episodes** from the task page: it creates a library for the upcoming episodes of all your series libraries and keeps it up to date.\n\nBefore you uninstall, turn on **Remove everything** and run the task once.",
+    "summary": "Shows upcoming episodes and requested titles with their release date.",
+    "description_markdown": "Reads Silo's calendar and keeps one small placeholder file per upcoming episode in a library of its own. Silo lists it with the other episodes of its series, in every app, and refuses to play it until the real episode arrives.\n\nWith a free TMDB key it also shows, in a second library, the movies and series that were requested and approved but have not arrived, with their digital release or next episode date.",
+    "setup_markdown": "1. Create an **unscoped API key** on an administrator account and paste it below.\n2. Save. The plugin does the rest within the hour, or at once when you run **Sync upcoming episodes** from the task page: it creates a library for the upcoming episodes of all your series libraries and keeps it up to date.\n3. Optional: paste a free **TMDB key** to also show requested and approved titles that have not arrived.\n\nBefore you uninstall, turn on **Remove everything** and run the task once.",
     "homepage_url": "https://github.com/nomaxro/silo-plugin-upcoming-episodes",
     "source_url": "https://github.com/nomaxro/silo-plugin-upcoming-episodes",
     "publisher_name": "nomaxro",
@@ -34,7 +34,7 @@
       "title": "Upcoming episodes",
       "required": true,
       "destination_fields": ["server_url"],
-      "json_schema": "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"api_key\"],\"properties\":{\"server_url\":{\"type\":\"string\"},\"api_key\":{\"type\":\"string\"},\"profile_id\":{\"type\":\"string\"},\"days_ahead\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":180},\"keep_days\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":60},\"language\":{\"type\":\"string\",\"enum\":[\"ro\",\"en\"]},\"dry_run\":{\"type\":\"boolean\"},\"remove_all\":{\"type\":\"boolean\"}}}",
+      "json_schema": "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"api_key\"],\"properties\":{\"server_url\":{\"type\":\"string\"},\"api_key\":{\"type\":\"string\"},\"profile_id\":{\"type\":\"string\"},\"days_ahead\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":180},\"keep_days\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":60},\"requested\":{\"type\":\"boolean\"},\"tmdb_api_key\":{\"type\":\"string\"},\"language\":{\"type\":\"string\",\"enum\":[\"ro\",\"en\"]},\"dry_run\":{\"type\":\"boolean\"},\"remove_all\":{\"type\":\"boolean\"}}}",
       "admin_form": {
         "submit_label": "Save",
         "fields": [
@@ -43,9 +43,11 @@
           { "key": "profile_id", "label": "Profile ID", "description": "Whose calendar to read. Empty: the account's primary profile.", "control": "ADMIN_FORM_CONTROL_TEXT" },
           { "key": "days_ahead", "label": "Days ahead", "control": "ADMIN_FORM_CONTROL_NUMBER", "default_value": 30, "validation": { "has_min": true, "min": 1, "has_max": true, "max": 180 } },
           { "key": "keep_days", "label": "Days to keep after release", "description": "How long a placeholder waits for the real episode.", "control": "ADMIN_FORM_CONTROL_NUMBER", "default_value": 7, "validation": { "has_min": true, "min": 0, "has_max": true, "max": 60 } },
+          { "key": "requested", "label": "Requested titles", "description": "Show approved movies and new series that have not arrived yet, in a library of their own. Needs the TMDB key. Turning it off deletes that library.", "control": "ADMIN_FORM_CONTROL_SWITCH", "default_value": true },
+          { "key": "tmdb_api_key", "label": "TMDB key", "description": "Free, from the API page of your account settings on themoviedb.org. Gives the digital release dates.", "control": "ADMIN_FORM_CONTROL_PASSWORD", "secret": true },
           { "key": "language", "label": "Language", "control": "ADMIN_FORM_CONTROL_SELECT", "default_value": "ro", "options": [ { "value": "ro", "label": "Română" }, { "value": "en", "label": "English" } ] },
           { "key": "dry_run", "label": "Dry run", "description": "Report what would change, without changing anything. The result is in the server's log.", "control": "ADMIN_FORM_CONTROL_SWITCH", "default_value": false },
-          { "key": "remove_all", "label": "Remove everything", "description": "For uninstalling: the next run deletes every placeholder and deletes the plugin's library.", "control": "ADMIN_FORM_CONTROL_SWITCH", "default_value": false }
+          { "key": "remove_all", "label": "Remove everything", "description": "For uninstalling: the next run deletes every placeholder and the plugin's libraries.", "control": "ADMIN_FORM_CONTROL_SWITCH", "default_value": false }
         ]
       }
     }

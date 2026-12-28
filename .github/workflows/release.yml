@@ -52,7 +52,7 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
           cat > "$RUNNER_TEMP/notes.md" <<EOF
-          Shows upcoming episodes with their release date in Silo. / Arată în Silo episoadele viitoare, cu data lansării.
+          Shows upcoming episodes and requested titles with their release date in Silo. / Arată în Silo episoadele viitoare și titlurile cerute, cu data lansării.
 
           - \`plugin-linux-amd64\`: Intel/AMD
           - \`plugin-linux-arm64\`: ARM (compiled, not run / compilat, nerulat)
