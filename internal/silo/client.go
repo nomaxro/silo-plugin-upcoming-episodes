@@ -1,0 +1,225 @@
+// Package silo is a small client for the parts of Silo's native API v2 the
+// plugin needs, signed in with an API key.
+package silo
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+const maxBody = 32 << 20
+
+// ErrNotFound is a 404 answer.
+var ErrNotFound = errors.New("not found")
+
+type Client struct {
+	base, key, profile string
+	http               *http.Client
+}
+
+// New checks the address and the key's shape. profile may be empty until
+// PrimaryProfile is known; see SetProfile.
+func New(serverURL, key, profile string) (*Client, error) {
+	u, err := url.Parse(strings.TrimSpace(serverURL))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+		return nil, errors.New("the Silo address must look like http://127.0.0.1:8080")
+	}
+	key = strings.TrimSpace(key)
+	if !strings.HasPrefix(key, "sa_") || strings.ContainsAny(key, " \t\r\n") {
+		return nil, errors.New("the API key must be a Silo key, which starts with sa_")
+	}
+	return &Client{
+		base: u.Scheme + "://" + u.Host + strings.TrimRight(u.Path, "/") + "/api/v2", key: key, profile: strings.TrimSpace(profile),
+		http: &http.Client{
+			Timeout: 60 * time.Second,
+			// The key goes to the configured server only.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+	}, nil
+}
+
+func (c *Client) SetProfile(id string) { c.profile = id }
+func (c *Client) Profile() string      { return c.profile }
+
+func (c *Client) call(ctx context.Context, method, path string, withProfile bool, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		data, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(data)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Authorization", "Bearer "+c.key)
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if withProfile {
+		req.Header.Set("X-Profile-Id", c.profile)
+	}
+	name, _, _ := strings.Cut(path, "?")
+	res, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	defer res.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(res.Body, maxBody+1))
+	if err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	if len(data) > maxBody {
+		return fmt.Errorf("%s: the answer is too large", name)
+	}
+	switch {
+	case res.StatusCode == http.StatusNotFound:
+		return fmt.Errorf("%s: %w", name, ErrNotFound)
+	case res.StatusCode == http.StatusUnauthorized:
+		return fmt.Errorf("%s: Silo refused the API key (401)", name)
+	case res.StatusCode == http.StatusForbidden:
+		return fmt.Errorf("%s: the API key may not do this (403); use an unscoped key of an administrator account", name)
+	case res.StatusCode < 200 || res.StatusCode > 299:
+		return fmt.Errorf("%s: Silo answered %d", name, res.StatusCode)
+	}
+	if out == nil {
+		return nil
+	}
+	if err := json.Unmarshal(data, out); err != nil {
+		return fmt.Errorf("%s: unexpected answer: %w", name, err)
+	}
+	return nil
+}
+
+type Library struct {
+	ID    string   `json:"id"`
+	Name  string   `json:"name"`
+	Type  string   `json:"type"`
+	Paths []string `json:"paths"`
+}
+
+func (c *Client) Libraries(ctx context.Context) ([]Library, error) {
+	var out struct {
+		Items []Library `json:"items"`
+	}
+	return out.Items, c.call(ctx, http.MethodGet, "/libraries", false, nil, &out)
+}
+
+// PrimaryProfile is the account's primary profile, or its first one.
+func (c *Client) PrimaryProfile(ctx context.Context) (string, error) {
+	var out struct {
+		Items []struct {
+			ID      string `json:"id"`
+			Primary bool   `json:"is_primary"`
+		} `json:"items"`
+	}
+	if err := c.call(ctx, http.MethodGet, "/profiles", false, nil, &out); err != nil {
+		return "", err
+	}
+	for _, p := range out.Items {
+		if p.Primary {
+			return p.ID, nil
+		}
+	}
+	if len(out.Items) == 0 {
+		return "", errors.New("the API key's account has no profile")
+	}
+	return out.Items[0].ID, nil
+}
+
+// Event is one calendar entry.
+type Event struct {
+	ContentID string `json:"content_id"`
+	Type      string `json:"type"`
+	Title     string `json:"title"`
+	Episode   string `json:"episode_title"`
+	SeriesID  string `json:"series_id"`
+	Season    int    `json:"season_number"`
+	Number    int    `json:"episode_number"`
+	AirDate   string `json:"air_date"`
+}
+
+// Calendar reads the episodes airing from start to end, both included, in
+// windows of the 31 days Silo allows. An error in any window fails the read,
+// so a partial calendar is never taken for the whole one.
+func (c *Client) Calendar(ctx context.Context, libraryID string, start, end time.Time) ([]Event, error) {
+	seen := map[string]bool{}
+	var events []Event
+	for from := start; !from.After(end); from = from.AddDate(0, 0, 31) {
+		to := from.AddDate(0, 0, 30)
+		if to.After(end) {
+			to = end
+		}
+		q := url.Values{"start": {from.Format(time.DateOnly)}, "end": {to.Format(time.DateOnly)}, "filter": {"all"}, "library_id": {libraryID}}
+		var out struct {
+			Events []struct {
+				Items []Event `json:"items"`
+			} `json:"events"`
+		}
+		if err := c.call(ctx, http.MethodGet, "/calendar?"+q.Encode(), true, nil, &out); err != nil {
+			return nil, err
+		}
+		for _, day := range out.Events {
+			for _, ev := range day.Items {
+				if ev.Type == "episode" && ev.ContentID != "" && !seen[ev.ContentID] {
+					seen[ev.ContentID] = true
+					events = append(events, ev)
+				}
+			}
+		}
+	}
+	return events, nil
+}
+
+// Series holds the ids a folder name can carry.
+type Series struct {
+	Title string `json:"title"`
+	TVDB  string `json:"tvdb_id"`
+	TMDB  string `json:"tmdb_id"`
+	IMDB  string `json:"imdb_id"`
+}
+
+func (c *Client) Series(ctx context.Context, id string) (Series, error) {
+	var out Series
+	return out, c.call(ctx, http.MethodGet, "/catalog/items/"+url.PathEscape(id), true, nil, &out)
+}
+
+// Files lists the paths of an episode's files. known is false when Silo hides
+// a path, so the caller cannot tell whose file it is.
+func (c *Client) Files(ctx context.Context, episodeID string) (paths []string, known bool, err error) {
+	var out struct {
+		Items []struct {
+			Path string `json:"file_path"`
+		} `json:"items"`
+	}
+	err = c.call(ctx, http.MethodGet, "/catalog/items/"+url.PathEscape(episodeID)+"/versions", true, nil, &out)
+	if errors.Is(err, ErrNotFound) {
+		return nil, true, nil // an episode without any file
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	for _, item := range out.Items {
+		if item.Path == "" {
+			return nil, false, nil
+		}
+		paths = append(paths, item.Path)
+	}
+	return paths, true, nil
+}
+
+// Scan asks for a scan of a folder, which must exist.
+func (c *Client) Scan(ctx context.Context, libraryID, path string) error {
+	return c.call(ctx, http.MethodPost, "/scan", false, map[string]string{"library_id": libraryID, "path": path}, nil)
+}

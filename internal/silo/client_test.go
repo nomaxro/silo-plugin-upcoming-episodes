@@ -1,0 +1,54 @@
+package silo
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestSignsInAndSplitsTheCalendar(t *testing.T) {
+	var windows []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer sa_x" || r.Header.Get("X-Profile-Id") != "7" {
+			t.Errorf("headers: %v", r.Header)
+		}
+		windows = append(windows, r.URL.Query().Get("start")+".."+r.URL.Query().Get("end"))
+		w.Write([]byte(`{"events":[{"date":"2027-01-12","items":[{"content_id":"e","type":"episode"},{"content_id":"m","type":"movie"}]}]}`))
+	}))
+	defer srv.Close()
+	c, err := New(srv.URL+"/", "sa_x", "7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	events, err := c.Calendar(context.Background(), "3", start, start.AddDate(0, 0, 37))
+	if err != nil || len(events) != 1 {
+		t.Fatal(events, err)
+	}
+	if got := strings.Join(windows, " "); got != "2027-01-01..2027-01-31 2027-02-01..2027-02-07" {
+		t.Fatal(got)
+	}
+}
+
+func TestKeyNeverFollowsARedirectOrShowsInErrors(t *testing.T) {
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("redirect followed") }))
+	defer other.Close()
+	srv := httptest.NewServer(http.RedirectHandler(other.URL, http.StatusFound))
+	defer srv.Close()
+	c, _ := New(srv.URL, "sa_secret", "")
+	_, err := c.Libraries(context.Background())
+	if err == nil || strings.Contains(err.Error(), "sa_secret") {
+		t.Fatal(err)
+	}
+}
+
+func TestRejectsBadSettings(t *testing.T) {
+	for _, bad := range [][2]string{{"silo:8080", "sa_x"}, {"file:///etc", "sa_x"}, {"http://u:p@h", "sa_x"}, {"http://h", "jwt"}, {"http://h", ""}} {
+		if _, err := New(bad[0], bad[1], ""); err == nil {
+			t.Fatal(bad)
+		}
+	}
+}
