@@ -1,6 +1,6 @@
 {
   "plugin_id": "nomaxro.upcoming-episodes",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "checksum": "__CHECKSUM__",
   "silo_api_version": "v1",
   "supported_platforms": [
@@ -16,7 +16,7 @@
     "source_url": "https://github.com/nomaxro/silo-plugin-upcoming-episodes",
     "publisher_name": "nomaxro",
     "publisher_url": "https://github.com/nomaxro",
-    "license_spdx": "NOASSERTION"
+    "license_spdx": "AGPL-3.0-only"
   },
   "metadata": { "configuration_check": true },
   "capabilities": [

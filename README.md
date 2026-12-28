@@ -69,3 +69,7 @@ make test
 ```bash
 make build
 ```
+
+## License
+
+Copyright (C) 2026 nomaxro. Licensed under the GNU Affero General Public License, version 3 only (`AGPL-3.0-only`). See [LICENSE](LICENSE).
