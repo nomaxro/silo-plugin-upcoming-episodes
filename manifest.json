@@ -1,6 +1,6 @@
 {
   "plugin_id": "nomaxro.upcoming-episodes",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "checksum": "__CHECKSUM__",
   "silo_api_version": "v1",
   "supported_platforms": [
@@ -8,10 +8,10 @@
     { "os": "linux", "arch": "arm64" }
   ],
   "presentation": {
-    "display_name": "Upcoming Episodes",
+    "display_name": "Coming Soon",
     "summary": "Shows upcoming episodes and requested titles with their release date.",
     "description_markdown": "Reads Silo's calendar and keeps one small placeholder file per upcoming episode in a library of its own. Silo lists it with the other episodes of its series, in every app, and refuses to play it until the real episode arrives.\n\nWith a free TMDB key it also shows, in a second library, the movies and series that were requested and approved but have not arrived, with their digital release or next episode date.",
-    "setup_markdown": "1. Create an **unscoped API key** on an administrator account and paste it below.\n2. Save. The plugin does the rest within the hour, or at once when you run **Sync upcoming episodes** from the task page: it creates a library for the upcoming episodes of all your series libraries and keeps it up to date.\n3. Optional: paste a free **TMDB key** to also show requested and approved titles that have not arrived.\n\nBefore you uninstall, turn on **Remove everything** and run the task once.",
+    "setup_markdown": "1. Create an **unscoped API key** on an administrator account and paste it below.\n2. Save. The plugin does the rest within the hour, or at once when you run **Sync Coming Soon** from the task page: it creates a library for the upcoming episodes of all your series libraries and keeps it up to date.\n3. Optional: paste a free **TMDB key** to also show requested and approved titles that have not arrived.\n\nBefore you uninstall, turn on **Remove everything** and run the task once.",
     "homepage_url": "https://github.com/nomaxro/silo-plugin-upcoming-episodes",
     "source_url": "https://github.com/nomaxro/silo-plugin-upcoming-episodes",
     "publisher_name": "nomaxro",
@@ -23,15 +23,15 @@
     {
       "type": "scheduled_task.v1",
       "id": "sync",
-      "display_name": "Sync upcoming episodes",
-      "description": "Creates, refreshes and removes the placeholders of upcoming episodes.",
+      "display_name": "Sync Coming Soon",
+      "description": "Creates, refreshes and removes the placeholders of upcoming episodes and requested titles.",
       "scheduled_task": { "default_trigger": { "type": "interval", "interval_ms": 3600000 } }
     }
   ],
   "global_config_schema": [
     {
       "key": "settings",
-      "title": "Upcoming episodes",
+      "title": "Coming Soon",
       "required": true,
       "destination_fields": ["server_url"],
       "json_schema": "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"api_key\"],\"properties\":{\"server_url\":{\"type\":\"string\"},\"api_key\":{\"type\":\"string\"},\"profile_id\":{\"type\":\"string\"},\"days_ahead\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":180},\"keep_days\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":60},\"requested\":{\"type\":\"boolean\"},\"tmdb_api_key\":{\"type\":\"string\"},\"language\":{\"type\":\"string\",\"enum\":[\"ro\",\"en\"]},\"dry_run\":{\"type\":\"boolean\"},\"remove_all\":{\"type\":\"boolean\"}}}",

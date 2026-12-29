@@ -1,10 +1,12 @@
-# Upcoming Episodes: a plugin for Silo
+# Coming Soon: a plugin for Silo
 
 **English** | [Română](README.ro.md)
 
 Shows episodes that have not aired yet in Silo. For each upcoming episode in Silo's calendar, the plugin keeps a small file that cannot be played, in a library of its own named "Upcoming Episodes" (or „Episoade viitoare”). Silo lists the episode, with its release date, in the series you already have, in every app.
 
 With a free TMDB key, it also shows the movies and new series that were **requested and approved but have not arrived yet**, in a second library, "Coming Soon" (or „În curând”), with a movie's digital release date or a series' next episode date.
+
+Up to version 0.5.0 the plugin was named "Upcoming Episodes". Its ID, folder, log lines and this repository keep that name, so an update keeps your settings.
 
 This is an independent plugin, not published by the Silo project.
 
@@ -30,7 +32,7 @@ The plugin's settings:
 2. **Upload the plugin** on Silo's plugin administration page: `plugin-linux-amd64`, or `plugin-linux-arm64` for ARM servers.
 3. **Paste the key** into the plugin's settings, choose the language (Romanian by default) and save.
 
-The plugin does the rest within the hour, or at once when you run "Sync upcoming episodes" from the task list:
+The plugin does the rest within the hour, or at once when you run "Sync Coming Soon" from the task list:
 
 - it creates its folder next to Silo's plugins (in the standard container: `/config/silo/upcoming-episodes`);
 - it creates the placeholders for every enabled series library;
