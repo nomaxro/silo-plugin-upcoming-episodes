@@ -10,9 +10,17 @@ Până la versiunea 0.5.0, pluginul se numea „Upcoming Episodes”. Identifica
 
 ## Capturi de ecran
 
-Făcute pe un server de test, cu seriale fictive și fără imagini.
+Făcute pe un server de test, cu titluri și afișe inventate. Interfața și textele sunt în engleză.
 
-Fără plugin, un sezon care are deja date de lansare, dar niciun fișier, nu apare:
+Titlurile cerute și aprobate care nu au sosit sunt în biblioteca „Coming Soon” („În curând”):
+
+![Biblioteca Coming Soon cu două filme și un serial](docs/screenshots/coming-soon.png)
+
+Fiecare arată data lansării:
+
+![Pagina unui film cerut, cu data lansării digitale](docs/screenshots/requested-movie.png)
+
+Pentru serialele pe care le ai deja: fără plugin, un sezon care are deja date de lansare, dar niciun fișier, nu apare:
 
 ![Pagina serialului fără plugin: doar sezonul 1](docs/screenshots/before.png)
 

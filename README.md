@@ -12,9 +12,17 @@ This is an independent plugin, not published by the Silo project.
 
 ## Screenshots
 
-Made on a test server with made-up series and no artwork.
+Made on a test server with made-up titles and artwork.
 
-Without the plugin, a dated season that has no file yet is not listed:
+Requested and approved titles that have not arrived are in the "Coming Soon" library:
+
+![Coming Soon library with two movies and a series](docs/screenshots/coming-soon.png)
+
+Each shows its release date:
+
+![Page of a requested movie with its digital release date](docs/screenshots/requested-movie.png)
+
+For series you already have: without the plugin, a dated season that has no file yet is not listed:
 
 ![Series page without the plugin: only season 1](docs/screenshots/before.png)
 
